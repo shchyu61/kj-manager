@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v11171232</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12052206</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -2473,7 +2473,7 @@
         //   ・休市表與雲端、本機同一份（由主程式 TW_MARKET_HOLIDAYS／US_MARKET_HOLIDAYS 產生）；颱風停班讀雲端寫入的 public/holiday_eve（網頁讀不到政府網站）
         //   ・頁面開著就顯示「明日休市」橫幅；20:00～20:59 管理員頁面才寄信，且先查與雲端、本機共用的佔位 notified_log「holiday_eve_日期」，有人寄過就不寄（一晚只寄一封）
         window.HOLIDAY_EVE_NOTIFY = true;
-        const _HOL_TW = {"2026-01-01": "開國紀念日", "2026-02-12": "春節前結算交割日（不交易）", "2026-02-13": "春節前結算交割日（不交易）", "2026-02-16": "農曆春節", "2026-02-17": "農曆春節", "2026-02-18": "農曆春節", "2026-02-19": "農曆春節", "2026-02-20": "春節補假", "2026-02-27": "和平紀念日補假", "2026-04-03": "兒童節補假", "2026-04-06": "民族掃墓節補假", "2026-05-01": "勞動節", "2026-06-19": "端午節", "2026-09-25": "中秋節", "2026-09-28": "教師節", "2026-10-09": "國慶日補假", "2026-10-26": "台灣光復暨金門古寧頭大捷紀念日補假", "2026-12-25": "行憲紀念日"};
+        const _HOL_TW = {"2026-01-01": "開國紀念日", "2026-02-12": "春節前結算交割日（不交易）", "2026-02-13": "春節前結算交割日（不交易）", "2026-02-16": "農曆春節", "2026-02-17": "農曆春節", "2026-02-18": "農曆春節", "2026-02-19": "農曆春節", "2026-02-20": "春節補假", "2026-02-27": "和平紀念日補假", "2026-04-03": "兒童節補假", "2026-04-06": "民族掃墓節補假", "2026-05-01": "勞動節", "2026-06-19": "端午節", "2026-09-25": "中秋節", "2026-09-28": "教師節", "2026-10-09": "國慶日補假", "2026-10-26": "台灣光復暨金門古寧頭大捷紀念日補假", "2026-12-25": "行憲紀念日", "2027-01-01": "開國紀念日", "2027-02-02": "春節前結算交割日（不交易）", "2027-02-03": "春節前結算交割日（不交易）", "2027-02-04": "農曆除夕及春節", "2027-02-05": "農曆除夕及春節", "2027-02-08": "農曆除夕及春節", "2027-02-09": "春節補假", "2027-02-10": "春節補假", "2027-03-01": "和平紀念日補假", "2027-04-05": "兒童節及民族掃墓節", "2027-04-06": "兒童節補假", "2027-04-30": "勞動節補假", "2027-06-09": "端午節", "2027-09-15": "中秋節", "2027-09-28": "孔子誕辰紀念日／教師節", "2027-10-11": "國慶日補假", "2027-10-25": "臺灣光復暨金門古寧頭大捷紀念日", "2027-12-24": "行憲紀念日補假", "2027-12-31": "117年開國紀念日補假"};
         const _HOL_US = {"2026-01-01": "元旦", "2026-01-19": "馬丁路德金恩紀念日", "2026-02-16": "總統日", "2026-04-03": "耶穌受難日", "2026-05-25": "陣亡將士紀念日", "2026-06-19": "六月節", "2026-07-03": "獨立紀念日（補假）", "2026-09-07": "勞動節", "2026-11-26": "感恩節", "2026-12-25": "聖誕節", "2027-01-01": "元旦", "2027-01-18": "馬丁路德金恩紀念日", "2027-02-15": "總統日", "2027-03-26": "耶穌受難日", "2027-05-31": "陣亡將士紀念日", "2027-06-18": "六月節（補假）", "2027-07-05": "獨立紀念日（補假）", "2027-09-06": "勞動節", "2027-11-25": "感恩節", "2027-12-24": "聖誕節（補假）", "2028-01-17": "馬丁路德金恩紀念日", "2028-02-21": "總統日", "2028-04-14": "耶穌受難日", "2028-05-29": "陣亡將士紀念日", "2028-06-19": "六月節", "2028-07-04": "獨立紀念日", "2028-09-04": "勞動節", "2028-11-23": "感恩節", "2028-12-25": "聖誕節"};
         const _twNow = () => new Date(Date.now() + 8 * 3600000);
         const _ymd = (d) => d.toISOString().slice(0, 10);
@@ -3202,6 +3202,7 @@
                 _r.long  = K.kjStagePass(df, true,  true, C) || K.kjCondH(df, true, C);   // ✅11041640 條件H
                 _r.short = K.kjStagePass(df, false, true, C) || K.kjCondH(df, false, C);
                 { const _ml = K.kjMACD(cl).line; _r.difUp = _ml[n - 1] > _ml[n - 2]; _r.difDn = _ml[n - 1] < _ml[n - 2]; }   // ✅11081315 DIF（條件W 用；Ｃ-231）
+                { let a = 0, b = 0; for (let k = n - 2; k >= 0 && cl[k] < op[k]; k--) a++; for (let k = n - 2; k >= 0 && cl[k] > op[k]; k--) b++; _r.runDn = a; _r.runUp = b; }   // ✅12050846 前1根起連續綠K／紅K根數（條件W 連續 3 根；Ｃ-293）
                 _r.rsiNow = _rsiNow; _r.rsiPrv = _rsiPrv;
                 _r.boll = { upper: df.boll_top20[n - 1], lower: df.boll_bot20[n - 1] };
                 return _r;
@@ -3255,6 +3256,36 @@
         window.CONDW_DIF_REQUIRED = true;   // ✅11081315 條件W 進場加 DIF 同向（主帥 11/06 21:19「1甲」；Ｃ-231）
         // ★因應 2026/11/05（週四）夜盤大跌事件新增之程式碼（約 21:30 A轉起跌、11/06 03:30 前後已跌約 3000 點；主帥 2026/11/06 04:56 第 4 點；11/10 06:15 第 3 點 b 要求註記；Ｃ-232、Ｃ-261）
         window.CONDI_ENABLE = true; window.CONDI_PTS = 500; window.CONDI_TURN_REQUIRED = true; window.CONDGI_DELAY_NOTE = true;   /* ✅11101301 Ｃ-262、Ｃ-264 */   // ✅11081315 條件I（主帥 11/06 04:56 第 4 點、20:36 第 2c 點；Ｃ-232）
+        window._mbLocal = window._mbLocal || new Set();
+        window._mailBudgetClaim = async (cond) => {   // ✅12050846 通知信夜盤／日盤合計配額（主帥 2026/11/18 23:17 第 2～6 點；Ｃ-288、Ｃ-289；與 Python _mail_budget_claim 同鍵 mailbudget_日期盤別#序號，三版共用）
+            try {
+                if (cond === '條件G') return true;   // 主帥 11/18 第 6 點 c：條件G 獨立
+                const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' })), m = t.getHours() * 60 + t.getMinutes();
+                const ymd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+                let s = 'D', d = ymd(t), last = false;
+                if (m >= 15 * 60) s = 'N'; else if (m < 5 * 60) { s = 'N'; d = ymd(new Date(t.getTime() - 86400000)); last = m >= 4 * 60; }
+                const cap = s === 'N' ? 2 : 3, lim = (s === 'D' || last) ? cap : cap - 1;   // 夜盤保留 1 封給收盤前最後 1 小時（第 4 點）
+                let got = 0;
+                try {
+                    await initFirebaseAuth();
+                    const ref = doc(window.db, 'artifacts', window.appId, 'public', 'notified_log');
+                    got = await runTransaction(window.db, async (tx) => {
+                        const sn = await tx.get(ref); const data = (sn.exists() && sn.data().data) ? JSON.parse(sn.data().data) : {};
+                        const arr = data[d] || [];
+                        for (let i = 1; i <= lim; i++) { const k = `mailbudget_${d}${s}#${i}`; if (!arr.includes(k)) { arr.push(k); data[d] = arr; tx.set(ref, { data: JSON.stringify(data) }, { merge: true }); return i; } }
+                        return 0; });
+                } catch (e) {   // Firestore 不可用：本頁本地後援（同 Python _MB_LOCAL）
+                    for (let i = 1; i <= lim; i++) { const k = `mailbudget_${d}${s}#${i}`; if (!window._mbLocal.has(k)) { window._mbLocal.add(k); got = i; break; } }
+                }
+                console.log(got ? `📨 通知信配額：${cond} 用${s === 'N' ? '夜盤' : '日盤'}第 ${got}／${cap} 封` : `🔕 通知信配額：${s === 'N' ? '夜盤' : '日盤'}已滿或保留給最後 1 小時，${cond} 不寄（Ｃ-288）`);
+                return !!got;
+            } catch (e) { return true; }
+        };
+        window._delayRevSubj = (subj, body) => {   // ✅12050846 延遲反向建議寫進主旨（主帥 2026/11/18 23:46 第 3 點；Ｃ-295；與 Python _delay_rev_subject 同義）
+            try { const m = /【反向建議】原本要做 buy\s(CALL|PUT)，建議改做 buy\s(PUT|CALL)/.exec(String(body || ''));
+                  if (!m || String(subj).indexOf('因延遲建議改') >= 0) return subj;
+                  return `【因延遲建議改buy ${m[2].toLowerCase()}】` + String(subj).replace(/(買進|做空)通知/, '原訊號$1通知'); } catch (e) { return subj; }
+        };
         // ✅11170652【條件G、條件I：起漲／起跌點加嚴、延遲實測、反向建議須證明】主帥 2026/11/15 22:39 第 4 點 a、b（Ｃ-268）；與本機、雲端版 _kbar_run、_condgi_live_state、_condgi_delay_note 相同
         window.CONDGI_START_MAX_RUN = 5; window.CONDGI_DELAY_PROOF_MIN = 15; window.CONDGI_LIVE_MAX_AGE_MIN = 10;
         window.CONDG_YELLOW_HL = true; window.CONDG_RED_USE_HL = true;   // ✅11170652 條件G 黃框甲案（看進行中的當根：做空＝當根最低價跌破前1根最低價；做多＝當根最高價突破前1根最高價）、紅框當根用最低價／最高價；false＝回到 11021823（主帥 2026/11/16 09:55 選甲；Ｃ-272）
@@ -3348,8 +3379,8 @@ ${isS ? '當盤最高' : '當盤最低'}：${h.ext.toFixed(0)}　${isS ? '當根
 ${window._strikeHint(h.c, !isS)}
 ⚠️【未取得即時權利金報價】以上為【距離推估】：第一順位 12～16 元；沒有就選 16～60 元最便宜一檔；全部超過 60 元不建議買（主帥 11/06 21:19 2甲）
 時間：${now}`;
-                if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: now,
-                    signal_count: '條件I 1', signal_body: body, subject: '股票PRO｜' + (isS ? '做空' : '買進') + '通知 條件I 1（' + String(now) + '）', message: String(body) });
+                if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('條件I')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: now,
+                    signal_count: '條件I 1', signal_body: body, subject: window._delayRevSubj('股票PRO｜' + (isS ? '做空' : '買進') + '通知 條件I 1（' + String(now) + '）', body), message: String(body) });
             }
         };
         // ✅11162133【條件J】週一 15分K「09:00」「09:15」兩根，當根進行中即判斷；與 Python _condj_eval 同義
@@ -3395,8 +3426,8 @@ ${window._strikeHint(h.c, !isS)}
 出場：同條件W
 備註：${window.CONDJ_NOTE}（${window.CONDJ_NOTE_WHY}）
 時間：${_now}`;
-                if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: _now,
-                    signal_count: '條件J 1', signal_body: body, subject: '股票PRO｜' + (isS ? '做空' : '買進') + '通知 條件J 1（' + String(_now) + '）', message: String(body) });
+                if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('條件J')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: _now,
+                    signal_count: '條件J 1', signal_body: body, subject: window._delayRevSubj('股票PRO｜' + (isS ? '做空' : '買進') + '通知 條件J 1（' + String(_now) + '）', body), message: String(body) });
             }
         };
         window.scanFutures15mAndCondW = async () => {
@@ -3416,7 +3447,7 @@ ${window._strikeHint(h.c, !isS)}
                 const _cv15 = _futuresShortManual && !!_df15 && _K.kjStagePass(_df15, false, false, _C) && !!(G.e1S && G.e2S);
                 if ((_cl15 || _cv15) && window._tfOnce('TWII', _cl15 ? 'close' : 'cover')) {
                     const _b2 = `${_cl15 ? '🔔【期貨15分K平倉訊號】🔔' : '🟢【期貨15分K平空回補】🟢'}\n標的：^TWII 台灣加權指數（台指期替代標的）\n收盤：${_px.toFixed(2)}\nRSI：${_g.rsiPrv.toFixed(1)} → ${_g.rsiNow.toFixed(1)}\n時間：${_now}`;
-                    if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: _now,
+                    if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('期貨訊號')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: _now,
                         signal_count: _cl15 ? '期貨15分K平倉 1' : '期貨15分K回補 1', signal_body: _b2, subject: '股票PRO｜' + (_cl15 ? '平倉' : '回補') + '通知（' + String(_now) + '）', message: String(_b2) });
                     await window._setFutPos(_cl15 ? { is_futures_holding: false } : { is_futures_short: false });
                 }
@@ -3430,7 +3461,7 @@ ${window._strikeHint(h.c, !isS)}
 收盤：${_px.toFixed(2)}｜布林上軌 ${_g.boll.upper.toFixed(2)}｜下軌 ${_g.boll.lower.toFixed(2)}
 RSI：${_g.rsiPrv.toFixed(1)} → ${_g.rsiNow.toFixed(1)}
 時間：${_now}`;
-                    if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
+                    if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('期貨訊號')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                         to_email: currentUserEmail, scan_time: _now,
                         signal_count: '期貨15分K 1', signal_body: _body, subject: '股票PRO｜買進通知 ' + String('期貨15分K 1') + '（' + String(_now) + '）', message: String(_body), });
                 }
@@ -3449,10 +3480,16 @@ RSI：${_g.rsiPrv.toFixed(1)} → ${_g.rsiNow.toFixed(1)}
                     _dd[_iv] = _d;
                     const _g = window._gate3(_d.op, _d.hi, _d.lo, _d.c, _d.vo, 5);
                     if (window.CONDW_DIF_REQUIRED) { _g.long = _g.long && !!_g.difUp; _g.short = _g.short && !!_g.difDn; }   // ✅11081315 DIF 同向（Ｃ-231）
+                    if (window.CONDW_RUN_REQUIRED !== false) { if ((_g.runDn || 0) < 3) _g.long = false; if ((_g.runUp || 0) < 3) _g.short = false; }   // ✅12050846 連續 3 根必要條件（主帥 11/18 23:55 第 2 點 a；Ｃ-293）
                     if (_g.long || _g.short) { const _tt = (_d.ts || _d.t || []); _hit = { g:_g, iv:_iv, px:_d.c[_d.c.length - 1], bt:_tt[_tt.length - 1] }; break; }   // ✅10261313 Ｃ-193 bt＝判斷用K棒時間
                 }
                 if (!_dd['15m']) _dd['15m'] = _useTx ? window._resample15(_tx.d) : await window._fetchTW('15m');
                 try { await window._condiRun(_win, _dd, _src, _now); } catch (e) { console.log('條件I：', e); }   // ✅11081315 條件I（Ｃ-232）
+                if (_hit) { const _c15 = (_dd['15m'] || {}).c || []; if (_c15.length >= 30) {   // ✅12050846 15分K MACD柱否決：做空 前1根＞前2根（Ｃ-290）、做多鏡像 前1根＜前2根（Ｃ-292）
+                    const _h15 = window.kjCore.kjMACD(_c15).hist, _m = _c15.length, _a = _h15[_m - 2], _b = _h15[_m - 3];
+                    if (_hit.g.long && _a < _b) { console.log('條件W 做多否決（Ｃ-292）'); _hit.g.long = false; }
+                    if (_hit.g.short && _a > _b) { console.log('條件W 做空否決（Ｃ-290）'); _hit.g.short = false; }
+                    if (!_hit.g.long && !_hit.g.short) _hit = null; } }
                 if (!_hit) return;
                 const _isCall = _hit.g.long;
                 if (!window._tfOnce('CONDW', _isCall ? 'call' : 'put')) return;   // ✅09200000 跨週期去重（5分K 與 15分K 共用一把鍵）
@@ -3468,9 +3505,9 @@ ${_useTx ? '' : `⏱⚠️【條件W 已延遲大約 15～25 分鐘】Yahoo 報�
 ${window._strikeHint(_hit.px, _isCall)}
 ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參考 —\n${window._strikeHint(_hit.px, !_isCall)}\n`}⚠️【未取得即時權利金報價】以上為【距離推估】：第一順位 12～16 元；沒有就選 16～60 元最便宜一檔；全部超過 60 元不建議買（主帥 11/06 21:19 2甲）
 時間：${_now}`;
-                if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
+                if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('條件W')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                     to_email: currentUserEmail, scan_time: _now,
-                    signal_count: '條件W 1', signal_body: _body, subject: '股票PRO｜買進通知 ' + String('條件W 1') + '（' + String(_now) + '）', message: String(_body), });
+                    signal_count: '條件W 1', signal_body: _body, subject: window._delayRevSubj('股票PRO｜買進通知 ' + String('條件W 1') + '（' + String(_now) + '）', _body), message: String(_body), });
             } catch (e) { console.log('條件W：', e); }
         };
 
@@ -3568,7 +3605,7 @@ ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參
                 let _lv = ['na', '期交所台指期快照取不到']; try { _lv = window._condgiLive(d, await window._txfStore()); } catch (e) {} const _body = window._condgiNote('條件G', d, r.barEnd, '^TWII 5分K', _lv, null, r.close) + `⭐【條件G 週選擇權${nm}延續 → ${op}】⭐\n紅框：${x.red.join('；')}\n黃框：${x.yellow.join('；')}\n台指現價：${r.close != null ? Number(r.close).toFixed(0) : '未取得'}\n出場：同條件W\n★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n建議標的（價外）：\n${r.close != null ? window._strikeHint(r.close, !put) : ''}\n時間：${_now}`;
                 if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                     to_email: currentUserEmail, scan_time: _now,
-                    signal_count: '條件G 1', signal_body: _body, subject: '股票PRO｜買進通知 ' + String('條件G 1') + '（' + String(_now) + '）', message: String(_body), });
+                    signal_count: '條件G 1', signal_body: _body, subject: window._delayRevSubj('股票PRO｜買進通知 ' + String('條件G 1') + '（' + String(_now) + '）', _body), message: String(_body), });
             }
         };
 
@@ -3715,7 +3752,7 @@ ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參
 RSI：${rsiPrv.toFixed(1)} → ${rsiNow.toFixed(1)}（↑）
 時間：${scanTime}`;
                         try {
-                            if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
+                            if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('期貨訊號')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                                 to_email: currentUserEmail,
                                 scan_time: scanTime,
                                 signal_count: '期貨買進 1',
@@ -3740,7 +3777,7 @@ RSI：${rsiPrv.toFixed(1)} → ${rsiNow.toFixed(1)}（↑）
 RSI：${rsiPrv.toFixed(1)} → ${rsiNow.toFixed(1)}（↓）
 時間：${scanTime}`;
                         try {
-                            if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
+                            if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('期貨訊號')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                                 to_email: currentUserEmail,
                                 scan_time: scanTime,
                                 signal_count: '期貨平倉 1',
@@ -3768,7 +3805,7 @@ RSI：${rsiPrv.toFixed(1)} → ${rsiNow.toFixed(1)}（↓）
 RSI：${rsiPrv.toFixed(1)} → ${rsiNow.toFixed(1)}（↓）
 時間：${scanTime}`;
                         try {
-                            if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
+                            if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('期貨訊號')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                                 to_email: currentUserEmail,
                                 scan_time: scanTime,
                                 signal_count: '期貨做空 1',

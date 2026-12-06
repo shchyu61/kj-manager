@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '11171232'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12052206'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -1045,6 +1045,26 @@ TW_MARKET_HOLIDAYS = {
     '2026-02-27': '和平紀念日補假', '2026-04-03': '兒童節補假', '2026-04-06': '民族掃墓節補假', '2026-05-01': '勞動節',
     '2026-06-19': '端午節', '2026-09-25': '中秋節', '2026-09-28': '教師節', '2026-10-09': '國慶日補假',
     '2026-10-26': '台灣光復暨金門古寧頭大捷紀念日補假', '2026-12-25': '行憲紀念日',
+    # ✅12050846 2027 全年（證交所 116 年市場開休市日期官網（12/05 查）；奇門 12050819 二①：休市表須涵蓋未來 30 天）
+    '2027-01-01': '開國紀念日',
+    '2027-02-02': '春節前結算交割日（不交易）',
+    '2027-02-03': '春節前結算交割日（不交易）',
+    '2027-02-04': '農曆除夕及春節',
+    '2027-02-05': '農曆除夕及春節',
+    '2027-02-08': '農曆除夕及春節',
+    '2027-02-09': '春節補假',
+    '2027-02-10': '春節補假',
+    '2027-03-01': '和平紀念日補假',
+    '2027-04-05': '兒童節及民族掃墓節',
+    '2027-04-06': '兒童節補假',
+    '2027-04-30': '勞動節補假',
+    '2027-06-09': '端午節',
+    '2027-09-15': '中秋節',
+    '2027-09-28': '孔子誕辰紀念日／教師節',
+    '2027-10-11': '國慶日補假',
+    '2027-10-25': '臺灣光復暨金門古寧頭大捷紀念日',
+    '2027-12-24': '行憲紀念日補假',
+    '2027-12-31': '117年開國紀念日補假',
 }
 US_MARKET_HOLIDAYS = {
     '2026-01-01': '元旦', '2026-01-19': '馬丁路德金恩紀念日', '2026-02-16': '總統日', '2026-04-03': '耶穌受難日',
@@ -1912,6 +1932,8 @@ def check_tw_intraday_extreme():
             '★這是【盤中即時】通知，行情仍在進行中。',
             '　（收盤確認信已停用：TW_CLOSE_CONFIRM_ENABLED=False）（主旨不含「盤中即時」）。',
         ])
+        if not _mail_budget_claim('盤中即時'):   # ✅11182317 夜盤／日盤合計配額（Ｃ-288）
+            return
         _ok = send_gmail(_subject, _body)
         print(f"  {'✅' if _ok else '❌'} 台股盤中極端異動通知"
               f"{'已發送' if _ok else '發送失敗'}（{_dir} {_pts:+.0f}點）")
@@ -2501,7 +2523,7 @@ def _queue_2030(subject, body, dkey=None, _now=None):
     _key = dkey or subject
     _its = [_x for _x in _pending_load()
             if not (_x.get('kind') == '晚間2030' and _x.get('dkey') == _key and _x.get('not_before') == _nb)]
-    _its.append({'subject': f'【20:30 寄發｜觸發 {_trig}】' + subject,
+    _its.append({'subject': subject + f'（20:30 寄發｜觸發 {_trig}）',   # ✅11182317 標的在前、寄發註記移到最後（主帥 11/18；Ｃ-291）
                  'body': f'【本信於 {_trig} 觸發；睡眠時段不即時寄，延到 {_nb[5:]} 寄發（主帥 2026/11/15 指示）】\n' + body,
                  'kind': '晚間2030', 'dkey': _key, 'not_before': _nb, 'queued_at': _t.strftime('%Y-%m-%d %H:%M')})
     _ok = _pending_save(_its)
@@ -2518,6 +2540,7 @@ def send_gmail(subject, body, urgent=False, kind='一般', dkey=None):
     #   ★急迫＝當下不行動即錯失（條件W 進場、即時進出場訊號）→ 睡眠時段照寄；
     #   ★★次日有效＝內容關乎「明天」（例：奇門隔日偏財日、天赦日）→ 睡眠時段延到次日 07:30 後第一個可寄時點；
     #   ★★★一般＝睡眠時段暫存，當天 20:30 合併寄出（ＡＭ１④ 現行）。
+    subject = _delay_rev_subject(subject, body)   # ✅12050846 Ｃ-295 延遲反向建議寫進主旨（寄信入口統一攔截）
     _kind = '急迫' if urgent else (kind if kind in NOTIFY_KINDS else '一般')
     _shown = subject if os.environ.get('DEBUG_LOG') == '1' else '（主旨不印入公開執行紀錄；DEBUG_LOG=1 才印）'
     if _kind == '晚間2030':   # ✅11170652 睡眠時段 → 存入待寄清單，下一個 20:30 寄（Ｃ-267）
@@ -6366,6 +6389,65 @@ def _condi_eval(df5, df15, now=None):
     return _out
 
 
+# ══ ✅11182317 通知信總量配額（主帥 2026/11/18 23:17 第 2～6 點；Ｃ-288、Ｃ-289）══
+#   夜盤（15:00～翌日 05:00）與日盤分開計算；條件A～F、H、I、J、W 與盤中即時通知合計；條件G 獨立（第 6 點 c）。
+#   夜盤保留 1 封給收盤前最後 1 小時（第 4 點）；額度跨機器以 Firestore 原子佔位共用，跨午夜仍算同一夜。
+MAIL_BUDGET_ENABLED = True         # ✅11182317 False＝回各條件各自配額
+MAIL_BUDGET_NIGHT = 2              # 主帥早期定案「1晚上最多只能出現2次觸發」（11/18 第 2 點）
+MAIL_BUDGET_NIGHT_RESERVE = 1      # 主帥 11/18 第 4 點：保留 1 次給夜盤收盤前倒數 1 小時
+MAIL_BUDGET_DAY = 3                # 日盤合計 3 封（CONDW_MAX_DAY 日盤獨立配額 3 次，主帥 08/06 01:30）
+FUT_NIGHT_END_MIN = 5 * 60         # 期交所夜盤收盤 05:00（台灣不實施日光節約；收盤時間若改只改此行）
+MAIL_BUDGET_EXEMPT = ('條件G',)    # 主帥 11/18 第 6 點 c：「我破例同意【條件G】可以獨立出來」
+_MB_LOCAL = set()
+
+def _mail_session(now=None):
+    from datetime import timedelta as _td
+    n = now or datetime.now(pytz.timezone('Asia/Taipei')); m = n.hour * 60 + n.minute
+    if m >= 15 * 60:
+        return 'N', n.strftime('%Y-%m-%d'), False
+    if m < FUT_NIGHT_END_MIN:
+        return 'N', (n - _td(days=1)).strftime('%Y-%m-%d'), m >= FUT_NIGHT_END_MIN - 60
+    return 'D', n.strftime('%Y-%m-%d'), False
+
+def _mail_budget_claim(cond, now=None):
+    """✅11182317 寄信前呼叫：True＝可寄；False＝本盤（夜盤／日盤）合計額度已滿或須保留給夜盤最後 1 小時"""
+    try:
+        if not MAIL_BUDGET_ENABLED or cond in MAIL_BUDGET_EXEMPT:
+            return True
+        s, d, last = _mail_session(now)
+        cap = MAIL_BUDGET_NIGHT if s == 'N' else MAIL_BUDGET_DAY
+        lim = cap if (s == 'D' or last) else max(cap - MAIL_BUDGET_NIGHT_RESERVE, 0)
+        for i in range(1, lim + 1):
+            k = 'mailbudget_%s%s#%d' % (d, s, i)
+            c = _claim_alert_firebase(k, d)
+            if c is None:
+                if k in _MB_LOCAL:
+                    continue
+                _MB_LOCAL.add(k); c = True
+            if c is True:
+                print('  📨 通知信配額：%s 用%s第 %d／%d 封' % (cond, '夜盤' if s == 'N' else '日盤', i, cap)); return True
+        print('  🔕 通知信配額：%s%s，%s 不寄（主帥 2026/11/18；Ｃ-288）' % ('夜盤' if s == 'N' else '日盤', '最後1小時前只能用 %d 封' % lim if (s == 'N' and not last) else '已用滿 %d 封' % cap, cond))
+        return False
+    except Exception as _e:
+        print('  ⚠️ 通知信配額判斷例外：' + str(_e)[:60]); return True
+
+CONDW_SHORT_MACD_VETO = True       # ✅11182317 條件W 做空否決：15分K MACD柱 前1根＞前2根（剛翻紅或上升）不建議 buy put（主帥 2026/11/18 第 7 點 d 錯誤1、錯誤2；Ｃ-290）
+
+def _condw_short_veto(df15, df5):
+    try:
+        d = df15 if (df15 is not None and len(df15) >= 30) else (_resample_15m(df5) if df5 is not None else None)
+        if d is None or len(d) < 30:
+            return False
+        c = d['Close'].astype(float); ln = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean(); h = ln - ln.ewm(span=9, adjust=False).mean()
+        a, b = float(h.iloc[-2]), float(h.iloc[-3])
+        if a > b:
+            print('  🔕 條件W 做空否決：15分K MACD柱 前1根 %.2f＞前2根 %.2f（%s），不建議 buy put（主帥 11/18；Ｃ-290）' % (a, b, '剛翻紅' if (a > 0 >= b) else '上升'))
+            return True
+        return False
+    except Exception:
+        return False
+
+
 def _condi_send(wid, df5, df15, src, now_str_f):
     if not CONDI_ENABLE or not wid:
         return
@@ -6401,6 +6483,8 @@ def _condi_send(wid, df5, df15, src, now_str_f):
                 _slot = _s; break
         if _slot is None:
             print(f'  ⚠️ 條件I：本窗 {_dir} 已達 {CONDI_MAX_PER_WINDOW} 次上限，靜音'); continue
+        if not _mail_budget_claim('條件I'):   # ✅11182317 夜盤／日盤合計配額（Ｃ-288）
+            continue
         _ti = '急跌做空（buy PUT）' if _dir == 'sell' else '急漲做多（buy CALL）'
         _ar = '↓' if _dir == 'sell' else '↑'
         msg = (f"☁️【雲端】⭐【條件I 週選擇權{_ti}】⭐（本窗第{_slot}次）\n"
@@ -6416,6 +6500,58 @@ def _condi_send(wid, df5, df15, src, now_str_f):
         _ok = send_gmail(f"☁️【雲端】⭐條件I週選{'做空' if _dir == 'sell' else '買進'} 台指 - {now_str_f}", msg, urgent=True)
         if _ok: _cond_fired_mark(_dir, '條件I')   # ✅11170436
         print(f"  {'✅' if _ok else '❌'} 條件I {_ti}／{h['label']}（本窗第{_slot}次）{'已發送' if _ok else '發送失敗'}")
+
+
+# ══ ✅12050846 條件W 做多鏡像否決與連續 3 根（主帥 2026/11/18 23:46 第 2 點 c～e、23:55 第 2 點 a；Ｃ-292、Ｃ-293）══
+CONDW_LONG_MACD_VETO = True        # ✅12050846 做多鏡像：15分K MACD柱 前1根＜前2根（剛翻綠或往下）不建議 buy call（主帥 11/18 23:46：「做多當然也要套用同樣規則啊!」；Ｃ-292）
+CONDW_RUN_REQUIRED = True          # ✅12050846 反轉進場前須已連續 3 根同色K棒（主帥 11/18 23:55 第 2 點 a：「我選「連續 3 根」當必要條件」；Ｃ-293）
+CONDW_RUN_MIN = 3                  # 前 2 根只有 2 根同色＝盤整、趨勢未明朗（主帥 11/18 23:17 第 7 點 d）
+
+def _condw_long_veto(df15, df5):
+    try:
+        d = df15 if (df15 is not None and len(df15) >= 30) else (_resample_15m(df5) if df5 is not None else None)
+        if d is None or len(d) < 30:
+            return False
+        c = d['Close'].astype(float); ln = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean(); h = ln - ln.ewm(span=9, adjust=False).mean()
+        a, b = float(h.iloc[-2]), float(h.iloc[-3])
+        if a < b:
+            print('  🔕 條件W 做多否決：15分K MACD柱 前1根 %.2f＜前2根 %.2f（%s），不建議 buy call（主帥 11/18；Ｃ-292）' % (a, b, '剛翻綠' if (a < 0 <= b) else '往下'))
+            return True
+        return False
+    except Exception:
+        return False
+
+def _condw_run_ok(df, d, label=''):
+    """做多（buy CALL）：當根之前、從前1根往前數，連續綠K（收＜開）須 ≥ CONDW_RUN_MIN 根；做空（buy PUT）鏡像看紅K（收＞開）。資料不足不擋。"""
+    try:
+        if df is None or len(df) < CONDW_RUN_MIN + 1:
+            return True
+        o = df['Open'].astype(float).values; c = df['Close'].astype(float).values; n = 0
+        for i in range(len(df) - 2, -1, -1):
+            if (c[i] < o[i]) if d == 'buy' else (c[i] > o[i]):
+                n += 1
+            else:
+                break
+        if n >= CONDW_RUN_MIN:
+            return True
+        print('  🔕 條件W %s：前1根起連續%s只有 %d 根（未達 %d 根＝盤整、趨勢未明朗），不建議 %s（主帥 11/18；Ｃ-293）' % (label, '綠K' if d == 'buy' else '紅K', n, CONDW_RUN_MIN, 'buy call' if d == 'buy' else 'buy put'))
+        return False
+    except Exception:
+        return True
+
+def _delay_rev_subject(subject, body):
+    """✅12050846 延遲反向建議寫進主旨（主帥 2026/11/18 23:46 第 3 點：「…請直接在主旨建議我【因延遲建議改做空】或【因延遲建議改buy put】。」；Ｃ-295）
+    信內有「【反向建議】原本要做 buy X，建議改做 buy Y」才加；原方向字樣改成「原訊號…」，主旨與內文一致。條件W、G、I、J 共用（寄信入口統一攔截）。"""
+    try:
+        import re as _re
+        m = _re.search(r'【反向建議】原本要做 buy (CALL|PUT)，建議改做 buy (PUT|CALL)', body or '')
+        if not m or '因延遲建議改' in subject:
+            return subject
+        s = _re.sub(r'(?i)(buy ?%s)' % m.group(1), r'原訊號\1', subject, count=1)
+        s = s.replace('週選買進', '週選原訊號買進', 1).replace('週選做空', '週選原訊號做空', 1)
+        return '【因延遲建議改buy %s】' % m.group(2).lower() + s
+    except Exception:
+        return subject
 
 
 def scan_condition_w():
@@ -6533,6 +6669,14 @@ def scan_condition_w():
         for _dir, _hits in (('buy', _buy_hits), ('sell', _short_hits)):
             if not _hits:
                 continue
+            if _dir == 'sell' and CONDW_SHORT_MACD_VETO and _condw_short_veto(df15, df5):   # ✅11182317 Ｃ-290
+                continue
+            if _dir == 'buy' and CONDW_LONG_MACD_VETO and _condw_long_veto(df15, df5):   # ✅12050846 Ｃ-292 做多鏡像
+                continue
+            if CONDW_RUN_REQUIRED:   # ✅12050846 Ｃ-293 連續 3 根必要條件（觸發週期之K棒）
+                _hits = [_x for _x in _hits if _condw_run_ok({'5分K': df5, '15分K': df15}.get(_x['label']), _dir, _x['label'])]
+                if not _hits:
+                    continue
             r = _pick(_hits)
             _now_tw = datetime.now(pytz.timezone('Asia/Taipei'))
             _today  = _now_tw.strftime('%Y-%m-%d')
@@ -6572,6 +6716,8 @@ def scan_condition_w():
                     _sent_slot = _slot; break
             if _sent_slot is None:
                 print(f'  ⚠️ 條件W：本{_sess}時段已達{_max_slot}次上限（★多空共用配額），靜音'); continue
+            if not _mail_budget_claim('條件W'):   # ✅11182317 夜盤／日盤合計配額（Ｃ-288）
+                continue
             _opt_hint = get_weekly_option_hint(r['close'], _dir)
             _title = '做多進場（buy CALL）' if _dir == 'buy' else '做空進場（buy PUT）'
             _band  = f"布林下緣：{r['boll_bot']:.2f}" if _dir == 'buy' else f"布林上緣：{r['boll_top']:.2f}"
@@ -6951,6 +7097,8 @@ def scan_condition_j():
             _gh, _gt = _condgi_delay_note('條件J', h['close'], d, bar_end=h.get('bar_end'), bar_lab='台指期 15分K', now=now); _body = _gh + _body + _gt
         except Exception:
             pass
+        if not _mail_budget_claim('條件J'):   # ✅11182317 夜盤／日盤合計配額（Ｃ-288）
+            return
         _ok = send_gmail(_subj, _body, urgent=True)
         if _ok: _cond_fired_mark(d, '條件J')   # ✅11170436
         print(f"  {'✅' if _ok else '❌'} 條件J {_op}（15分K {h['bar']}）{'已發送' if _ok else '發送失敗'}")
@@ -7048,6 +7196,7 @@ def check_holdings_health():
     _lines, _alert_cnt, _ok_cnt, _fail_cnt = [], 0, 0, 0
     _fail_names = []   # ✅ (08031611) 失敗標的名稱（僅在有示警而發信時，於信末附註）
     _alert_mkt = {}   # ✅08241728 各市場別的示警檔數，供主旨組裝
+    _alert_nm = {}    # ✅11182317 各市場別示警標的，主旨寫出【O】（Ｃ-291）
     for _name, _tk, _is_short, _mkt in _items:
         try:
             # 長期＝月K(5y/1mo)；台股 .TW 無資料時自動改試 .TWO（上櫃）
@@ -7127,6 +7276,7 @@ def check_holdings_health():
                 )
                 _alert_cnt += 1
                 _alert_mkt[_mkt] = _alert_mkt.get(_mkt, 0) + 1   # ✅08241728
+                _alert_nm.setdefault(_mkt, []).append(str(_name))   # ✅11182317
                 _lines.append(_row)
             else:
                 _ok_cnt += 1   # ✅ (08031611) 未觸發者不列入信中，僅計數（避免無效資訊稀釋警覺）
@@ -7147,7 +7297,7 @@ def check_holdings_health():
     #   ・單一市場 → 「台股2檔」；★多市場 → 「台股2檔／美股1檔」
     #   ・順序固定為 台股→美股→虛擬幣→外匯，★不隨字典順序浮動
     _mk_order = ['台股', '美股', '虛擬幣', '外匯', '黃金']   # ✅09181118 補黃金，原本黃金持股示警不會出現在主旨
-    _mk_txt = '／'.join(f'{_m}{_alert_mkt[_m]}檔' for _m in _mk_order if _alert_mkt.get(_m))
+    _mk_txt = '／'.join(f'{_m}{_alert_mkt[_m]}檔【' + '、'.join(_alert_nm.get(_m, [])) + '】' for _m in _mk_order if _alert_mkt.get(_m))   # ✅11182317 主旨寫出標的（主帥 11/18：「主旨的美股【O】怎麼不見了」；Ｃ-291）
     _subject = f"☁️【雲端】📋 持股健檢示警！{_mk_txt} 觸發出場條件"
     _body = (
         f"【持股健檢・出場示警】{_now}（台灣時間）\n"
@@ -7164,7 +7314,7 @@ def check_holdings_health():
         f"※ 持股清單於程式 HOLDINGS_TW／HOLDINGS_US／HOLDINGS_CRYPTO／HOLDINGS_FX／HOLDINGS_GOLD 設定。\n"
     )
     try:
-        _hn = _now_tw(); _hk = 'holdings_health_%s_%d' % (_hn.strftime('%Y-%m-%d'), 0 if _hn.minute < 30 else 1)   # ✅11081645 雲端與筆電同一時段只寄一封（主帥 2026/11/08 16:15 第 2 點：「搞什麼?我不是早就定案【本機版】【網頁版】【雲端版】都要同步改版和一樣內容和時間和程式碼嗎?為什麼到今天2026/11/8了,竟然還有【沒有20 點班次】或【三版不一致】的情形發生!!!?」；16:19：「補充,一樣只要寄1次通知信就好,不要本機版和網頁版各寄1封吵到我!」）
+        _hn = _now_tw(); _hk = 'holdings_health_%s' % _hn.strftime('%Y-%m-%d')   # ✅11182317 每晚只寄一封（20:02 寄出後 20:32 不再寄；主帥 11/18 第 2 點；Ｃ-291；前案：11081645 同一時段一封）；舊註：   # ✅11081645 雲端與筆電同一時段只寄一封（主帥 2026/11/08 16:15 第 2 點：「搞什麼?我不是早就定案【本機版】【網頁版】【雲端版】都要同步改版和一樣內容和時間和程式碼嗎?為什麼到今天2026/11/8了,竟然還有【沒有20 點班次】或【三版不一致】的情形發生!!!?」；16:19：「補充,一樣只要寄1次通知信就好,不要本機版和網頁版各寄1封吵到我!」）
         _body = _body + _hold_diff_note()   # ✅11081645 附持股兩版不一致提醒（Ｃ-247）
         if _claim_alert_firebase(_hk, _hn.strftime('%Y-%m-%d')) is False:
             print('🔕 持股健檢：本時段已由另一台寄出'); return
@@ -9152,7 +9302,7 @@ def main_task():
                 if market != '基金':
                     _sigpos_set(code, 'long', s[2] if len(s) > 2 else None, market)   # ✅11081315 訊號持倉（Ｃ-237）
 
-        if filtered:
+        if filtered and not (TEST_MODE == 'futures' and not _mail_budget_claim('期貨訊號')):   # ✅12050846 期貨 5分K／15分K 訊號（條件A～F）併入夜盤／日盤合計配額（主帥 11/18 23:17 第 5 點；Ｃ-288）
             body = f"掃描時間：{now_str}\n\n"
 
             for s in filtered:
@@ -9208,7 +9358,7 @@ def main_task():
                 if market != '基金':
                     _sigpos_set(code, 'short' if '做空' in str(market) else None, s[2] if len(s) > 2 else None, market)   # ✅11081315 做空記入、賣出／回補移除（Ｃ-237）
 
-        if filtered:
+        if filtered and not (TEST_MODE == 'futures' and not _mail_budget_claim('期貨訊號')):   # ✅12050846 期貨 5分K／15分K 訊號（條件A～F）併入夜盤／日盤合計配額（主帥 11/18 23:17 第 5 點；Ｃ-288）
             body = f"掃描時間：{now_str}\n\n"
 
             for s in filtered:
