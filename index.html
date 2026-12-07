@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12052206</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12080343</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -306,8 +306,9 @@
                     </div>
                     <!-- 需求2：安聯基金提示 -->
                     <div id="fund-hint" class="hide text-sm font-black rounded-xl px-4 py-2" style="background:#fff3cd; color:#7a4a00; border:1px solid #f0c878;">
-                        💡 安聯月配息基金無直接代碼，建議改用三合一追蹤：<br>
-                        請分別新增 <span style="color:#1a5a30; font-weight:900;">SPY（美股）、QQQ（美股）、HYG（基金）</span>，系統將依 3_stock_monitor 策略判斷買賣訊號。
+                        💡 安聯月配息基金請只新增「一筆」，代碼輸入 <span style="color:#1a5a30; font-weight:900;">0P0000X7WR</span>（安聯收益成長基金-AM穩定月收類股(美元) 的國際代碼）<br>
+                        系統先抓這檔基金的實際淨值判斷；抓不到時自動改用 SPY 50%／QQQ 30%／HYG 20% 合成的代理線（同一條線，不是三支分開看）。<br>
+                        <span style="color:#7a6a00; font-size:13px;">⚠️ 不要分別新增 SPY、QQQ、HYG（會變成三支各自判斷）；雲端寄出的 Gmail 通知會寫明這次依據實際淨值或代理線。</span>
                     </div>
                     <!-- 黃金/貴金屬提示 -->
                     <div id="wl-gold-hint" class="hide text-sm font-black rounded-xl px-4 py-2" style="background:#fdf6e3; color:#7a5a00; border:1px solid #d4af37;">
@@ -477,8 +478,9 @@
                     </div>
                     <!-- 持股清單：安聯基金提示（選基金時顯示）-->
                     <div id="stock-fund-hint" class="hide text-sm font-black rounded-xl px-4 py-2" style="background:#fff3cd; color:#7a4a00; border:1px solid #f0c878;">
-                        💡 安聯月配息基金無直接代碼，建議改用三合一追蹤：<br>
-                        請分別新增 <span style="color:#1a5a30; font-weight:900;">SPY（美股）、QQQ（美股）、HYG（基金）</span>，系統將依 3_stock_monitor 策略判斷買賣訊號。
+                        💡 安聯月配息基金請只新增「一筆」，代碼輸入 <span style="color:#1a5a30; font-weight:900;">0P0000X7WR</span>（安聯收益成長基金-AM穩定月收類股(美元) 的國際代碼）<br>
+                        系統先抓這檔基金的實際淨值判斷；抓不到時自動改用 SPY 50%／QQQ 30%／HYG 20% 合成的代理線（同一條線，不是三支分開看）。<br>
+                        <span style="color:#7a6a00; font-size:13px;">⚠️ 不要分別新增 SPY、QQQ、HYG（會變成三支各自判斷）；雲端寄出的 Gmail 通知會寫明這次依據實際淨值或代理線。</span>
                     </div>
                     <!-- 持股清單：黃金/貴金屬提示 -->
                     <div id="st-gold-hint" class="hide text-sm font-black rounded-xl px-4 py-2" style="background:#fdf6e3; color:#7a5a00; border:1px solid #d4af37;">
@@ -1103,7 +1105,7 @@
             "AAPL": "Apple", "TSLA": "Tesla", "NVDA": "NVIDIA",
             "MSFT": "Microsoft", "GOOGL": "Google", "AMZN": "Amazon",
             "SPY": "標準普爾500指數ETF", "QQQ": "那斯達克100指數ETF",
-            "HYG": "高收益債ETF（參考:例如富邦人壽投資型保單的BAHY，極高相關）", "GLD": "黃金ETF",
+            "0P0000X7WR": "安聯月配息基金（實際淨值；抓不到用 SPY／QQQ／HYG 代理線）", "HYG": "高收益債ETF（參考:例如富邦人壽投資型保單的BAHY，極高相關）", "GLD": "黃金ETF",
             "KO": "可口可樂", "ABT": "雅培", "D": "美國電力公司", "O": "美國REITs不動產", "PFE": "輝瑞", "PG": "寶僑",
             "XOM": "艾克森美孚", "T": "AT&T",
             // 黃金/貴金屬
@@ -2077,7 +2079,12 @@
 
         // ✅ 05032201：批次間延遲計數器（每N次請求後暫停，避免Yahoo封鎖）
         let _fetchCount = 0;
+        // ✅12080343 安聯月配息基金（代碼 0P0000X7WR，只新增一筆）：月K、週K、日K 先抓實際淨值，抓不到或盤中改用 SPY 50%／QQQ 30%／HYG 20% 代理線（同一條線；主帥 2026/12/08 03:30 選甲＋乙、03:43 補充；Ｃ-311）
         const fetchWithFallback = async (yahooUrl, _retry = 2) => {
+            if (/\/chart\/0P0000X7WR[^\/?]*\?/.test(yahooUrl)) return _fundChart(yahooUrl, _retry);
+            return _fwfRaw(yahooUrl, _retry);
+        };
+        const _fwfRaw = async (yahooUrl, _retry = 2) => {
             // 每20次請求暫停800ms（讓Yahoo伺服器喘息）
             _fetchCount++;
             if (_fetchCount % 20 === 0) await new Promise(r => setTimeout(r, 800));
@@ -2092,10 +2099,36 @@
             } catch(e) { /* Worker失敗繼續重試 */ }
             if (_retry > 0) {
                 await new Promise(r => setTimeout(r, 2000));
-                return fetchWithFallback(yahooUrl, _retry - 1);
+                return _fwfRaw(yahooUrl, _retry - 1);
             }
             throw new Error('all sources failed');
         };
+
+        const _fundChart = async (url, _retry = 2) => {   // ✅12080343 安聯基金一條線（Ｃ-311）
+            const iv = (url.match(/[?&]interval=([^&]+)/) || [])[1] || '1d';
+            const u = t => url.replace(/\/chart\/0P0000X7WR[^\/?]*\?/, '/chart/' + t + '?');
+            if (['1d', '1wk', '1mo'].includes(iv)) {
+                try {
+                    const r = await _fwfRaw(u('0P0000X7WR'), _retry);
+                    const q = r && r.indicators && r.indicators.quote && r.indicators.quote[0];
+                    if (q && (q.close || []).filter(v => v != null).length >= 26) { window._fundSrc = '實際淨值（Yahoo 0P0000X7WR）'; return r; }
+                } catch (e) { /* 改用代理線 */ }
+            }
+            const W = { SPY: 0.5, QQQ: 0.3, HYG: 0.2 }, T = Object.keys(W), rs = {}, mp = {};
+            for (const t of T) {
+                rs[t] = await _fwfRaw(u(t), _retry); mp[t] = new Map();
+                const q = rs[t].indicators.quote[0];
+                (rs[t].timestamp || []).forEach((x, i) => { if (q.close[i] != null) mp[t].set(x, i); });
+            }
+            const ts = (rs.SPY.timestamp || []).filter(x => T.every(t => mp[t].has(x)));
+            const out = { open: [], high: [], low: [], close: [], volume: [] };
+            for (const x of ts) {
+                for (const k of ['open', 'high', 'low', 'close']) out[k].push(T.reduce((a, t) => a + rs[t].indicators.quote[0][k][mp[t].get(x)] * W[t], 0));
+                out.volume.push(rs.SPY.indicators.quote[0].volume[mp.SPY.get(x)] || 0);
+            }
+            window._fundSrc = '代理線（SPY 50%／QQQ 30%／HYG 20%）';
+            return { meta: Object.assign({}, rs.SPY.meta || {}, { symbol: '0P0000X7WR' }), timestamp: ts, indicators: { quote: [out] } };
+        };   // ✅12080343 _fundChart 完
 
         // ── 並行工作池（建議3：最多3個同時執行）────────────────
         // ── 需求5：動態工作池 + 優先隊列（持股優先，做完立刻補下一支）──
@@ -2403,7 +2436,7 @@
                 } catch (_eT) { return null; }
             };
             const d5 = await _tf('5m'), d15 = await _tf('15m');
-            const _isTW2 = !code.includes('-') && !code.includes('=') && !['SPY','QQQ','GLD','SLV','GC=F','SI=F','HYG','EMB','AGG','ILF'].includes(code);
+            const _isTW2 = !code.includes('-') && !code.includes('=') && !['SPY','QQQ','GLD','SLV','GC=F','SI=F','HYG','EMB','AGG','ILF','0P0000X7WR'].includes(code);
             const _mkt = _isTW2 ? window._twMkt : window._usMkt;
             const _mktOk = !_mkt || !!_mkt.bull_abc;   // 同雲端 main_task 第 6410～6413 行：大盤未分析時放行
             const _sd = window._stockDecide(dfI, dfD, d5, d15, _mktOk);

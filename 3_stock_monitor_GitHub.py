@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12071727'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12080343'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -3233,6 +3233,203 @@ def build_fund_proxy_df(df_spy, df_qqq, df_hyg):
     except Exception as e:
         print(f"❌ build_fund_proxy_df 錯誤：{e}")
         return None
+
+# ============================================================
+# 【７-2．安聯基金實際淨值（甲）與代理線三等分備援（乙）】✅12080330
+#   主帥 2026/12/08 03:30：「採用你的建議,我選甲＋乙（甲為主、乙當備援）。」（Ｃ-311）
+#   ・甲：月K、週K、日K 先用安聯收益成長基金-AM穩定月收類股(美元) 實際日淨值（Yahoo 代碼依序試 FUND_NAV_YAHOO）；
+#     期間須 ≥ FUND_NAV_MIN_DAYS（約 25 個月：月K 布林 20 根＋近 5 根），且最新淨值與台北富邦同日淨值相差 ≤ FUND_NAV_TOL（確認是同一檔、同一類股）
+#     日淨值組成週K 與月K：開盤＝期間第一天、最高最低＝期間內最高最低、收盤＝最後一天
+#   ・乙：實際淨值抓不到或未通過核對時用代理線；候選＝現行 SPY 50%／QQQ 30%／HYG 20% 與三等分
+#     （大型股 1/3＋可轉債 CWB 1/3＋高收益債 HYG 1/3；大型股 SPY:QQQ 取 5:3、1:1、0:1）；
+#     有實際淨值時以近 5 年週K 碰下軌週別與實際淨值比對（吻合度＝交集÷聯集），三等分吻合度高於現行才換；無實際淨值可比時維持現行
+#   ・第三道盤中（5分K 或 15分K）基金沒有盤中價，用選定的代理線
+#   ・依據寫進每封基金信與週日位階提醒（主帥 2026/12/08 03:19：「所以你不要叫我用眼睛核對位階!!!」；Ｃ-310）
+#   ・回滾：FUND_NAV_ON = False → 基金回到代理線
+# ============================================================
+FUND_NAV_ON = True
+FUND_NAV_YAHOO = ('0P0000X7WR', '0P0000X7WR.F')   # investing.com 查得之晨星代碼（ISIN LU0820561818）；Yahoo 基金代碼沿用晨星代碼，執行時依序試
+FUND_NAV_FUBON = 'https://fund.taipeifubon.com.tw/w/wb/wb02_TLZ64-5326.djhtm'   # 主帥 2026/12/08 02:58 提供（近 30 筆，用來核對是否同一檔）
+FUND_NAV_MIN_DAYS = 760
+FUND_NAV_TOL = 0.01
+FUND_PROXY_SETS = (('現行', {'SPY': 0.5, 'QQQ': 0.3, 'HYG': 0.2}),
+                   ('三等分5比3', {'SPY': 5 / 24, 'QQQ': 3 / 24, 'CWB': 1 / 3, 'HYG': 1 / 3}),
+                   ('三等分1比1', {'SPY': 1 / 6, 'QQQ': 1 / 6, 'CWB': 1 / 3, 'HYG': 1 / 3}),
+                   ('三等分全QQQ', {'QQQ': 1 / 3, 'CWB': 1 / 3, 'HYG': 1 / 3}))
+_FUND_CACHE = {}
+
+
+def _fund_fubon_nav():
+    """台北富邦淨值頁（近 30 筆）→ {日期: 淨值}；讀不到回 {}（只用來核對 Yahoo 抓到的是不是同一檔）"""
+    if 'fubon' in _FUND_CACHE:
+        return _FUND_CACHE['fubon']
+    import re
+    out = {}
+    try:
+        import requests as _rq
+        _r = _rq.get(FUND_NAV_FUBON, timeout=20, headers={'User-Agent': 'Mozilla/5.0'})
+        _r.encoding = _r.apparent_encoding or 'utf-8'
+        _t = re.sub(r'<[^>]+>', ' ', _r.text)
+        _today = pd.Timestamp(_now_tw().strftime('%Y-%m-%d'))
+        _y = _today.year; _pm = 13
+        for _md, _v in re.findall(r'(?<![\d/])(\d{1,2}/\d{1,2})\s+(\d+\.\d{2,4})', _t):
+            _m, _dd = (int(x) for x in _md.split('/'))
+            if _m > _pm:
+                _y -= 1
+            _pm = _m
+            try:
+                _ts = pd.Timestamp(_y, _m, _dd)
+                if _ts > _today + pd.Timedelta(days=2):
+                    _y -= 1; _ts = pd.Timestamp(_y, _m, _dd)
+                out[_ts] = float(_v)
+            except Exception:
+                pass
+    except Exception as _e:
+        print('  ⚠️ 安聯淨值 台北富邦 讀取異常：%s' % str(_e)[:60])
+    _FUND_CACHE['fubon'] = out
+    return out
+
+
+def _fund_nav():
+    """甲：回傳 (日淨值 Series, 依據字串)；抓不到或未通過核對回 (None, 原因)"""
+    if 'nav' in _FUND_CACHE:
+        return _FUND_CACHE['nav']
+    res = (None, 'FUND_NAV_ON=False')
+    if FUND_NAV_ON:
+        why = []; fb = _fund_fubon_nav(); res = None
+        for _sym in FUND_NAV_YAHOO:
+            try:
+                _d = _normalize_df(yf.download(_sym, period='10y', interval='1d', progress=False))
+            except Exception:
+                why.append('%s 下載異常' % _sym); continue
+            if _d is None or len(_d) == 0 or 'Close' not in _d.columns:
+                why.append('%s 無資料' % _sym); continue
+            s = _d['Close'].astype(float).dropna()
+            try:
+                s.index = pd.DatetimeIndex(s.index).tz_localize(None)
+            except Exception:
+                s.index = pd.DatetimeIndex(s.index)
+            if len(s) < 2 or (s.index[-1] - s.index[0]).days < FUND_NAV_MIN_DAYS:
+                why.append('%s 期間不足（%d 筆）' % (_sym, len(s))); continue
+            if fb:
+                k = max(fb)
+                near = s[(s.index >= k - pd.Timedelta(days=3)) & (s.index <= k + pd.Timedelta(days=3))]
+                if len(near) == 0:
+                    why.append('%s 與台北富邦 %s 無同期淨值可核對' % (_sym, k.strftime('%m/%d'))); continue
+                diff = min(abs(float(v) / fb[k] - 1) for v in near.values)
+                if diff > FUND_NAV_TOL:
+                    why.append('%s 與台北富邦 %s 淨值相差 %.1f%%' % (_sym, k.strftime('%m/%d'), diff * 100)); continue
+                chk = '與台北富邦 %s 淨值相差 %.2f%%' % (k.strftime('%m/%d'), diff * 100)
+            else:
+                chk = '台北富邦讀不到，未核對'
+            res = (s, 'Yahoo %s，%s' % (_sym, chk)); break
+        if res is None:
+            res = (None, '；'.join(why) or '實際淨值抓不到')
+    print('📈 安聯基金實際淨值：%s' % (res[1] if res[0] is not None else '未採用（%s）' % res[1]))
+    _FUND_CACHE['nav'] = res
+    return res
+
+
+def _fund_bars(s, interval):
+    """日淨值 → K 線（1d：開高低收皆為淨值；1wk、1mo：期間第一天、最高、最低、最後一天）"""
+    if s is None or len(s) == 0:
+        return None
+    if interval == '1d':
+        d = pd.DataFrame({'Open': s, 'High': s, 'Low': s, 'Close': s})
+    else:
+        d = None
+        for _rule in (('ME', 'M') if interval == '1mo' else ('W-FRI',)):
+            try:
+                _r = s.resample(_rule)
+                d = pd.DataFrame({'Open': _r.first(), 'High': _r.max(), 'Low': _r.min(), 'Close': _r.last()}).dropna()
+                break
+            except Exception:
+                d = None
+        if d is None:
+            return None
+    d['Volume'] = 0.0
+    return d
+
+
+def _proxy_df(w, period, interval):
+    """代理線：依權重 w 合成；現行權重沿用 build_fund_proxy_df（結果與 12080319 版相同）"""
+    dfs = {}
+    for _t in w:
+        dfs[_t] = _normalize_df(yf.download(_t, period=period, interval=interval, progress=False))
+        if dfs[_t] is None or len(dfs[_t]) == 0:
+            return None
+    if set(w) == {'SPY', 'QQQ', 'HYG'} and abs(w['SPY'] - 0.5) < 1e-9 and abs(w['QQQ'] - 0.3) < 1e-9:
+        return build_fund_proxy_df(dfs['SPY'], dfs['QQQ'], dfs['HYG'])
+    idx = None
+    for _t in w:
+        idx = dfs[_t].index if idx is None else idx.intersection(dfs[_t].index)
+    if idx is None or len(idx) == 0:
+        return None
+    out = pd.DataFrame(index=idx)
+    for col in ('Open', 'High', 'Low', 'Close'):
+        out[col] = sum(dfs[_t].loc[idx, col].astype(float).squeeze() * w[_t] for _t in w)
+    out['Volume'] = 0.0
+    return out
+
+
+def _fund_touch_weeks(d):
+    """每根週K 碰下軌（第三章碰軌門檻 _gate_lower）之週別集合"""
+    if d is None or len(d) < 26:
+        return set()
+    x = calc_indicators(d.copy())
+    if x is None:
+        return set()
+    out = set()
+    for idx, r in x.iterrows():
+        bt, bb, p = r.get('boll_top20'), r.get('boll_bot20'), r.get('Low')
+        if pd.notna(bt) and pd.notna(bb) and pd.notna(p) and float(p) <= _gate_lower(float(bt), float(bb)):
+            out.add(pd.Timestamp(idx).strftime('%G-%V'))
+    return out
+
+
+def _fund_proxy_pick():
+    """乙：回傳 (名稱, 權重, 選用理由)；三等分吻合度高於現行才換"""
+    if 'pick' in _FUND_CACHE:
+        return _FUND_CACHE['pick']
+    nm0, w0 = FUND_PROXY_SETS[0]
+    s, _src = _fund_nav()
+    res = (nm0, w0, '無實際淨值可比，維持現行')
+    if s is not None:
+        try:
+            nav_w = _fund_touch_weeks(_fund_bars(s[s.index >= s.index[-1] - pd.Timedelta(days=5 * 365 + 140)], '1wk'))
+            sc = []
+            for nm, w in FUND_PROXY_SETS:
+                try:
+                    pw = _fund_touch_weeks(_proxy_df(w, '5y', '1wk'))
+                except Exception:
+                    pw = set()
+                u = nav_w | pw; j = (len(nav_w & pw) / len(u)) if u else 0.0
+                sc.append((j, nm, w))
+                print('  📊 代理線比對 %s：與實際淨值碰下軌週別吻合 %d／%d（%.0f%%）' % (nm, len(nav_w & pw), len(u), j * 100))
+            cur = sc[0][0]; best = max(sc[1:], key=lambda z: z[0])
+            if best[0] > cur:
+                res = (best[1], best[2], '近 5 年週K 碰下軌與實際淨值吻合 %.0f%%，高於現行 %.0f%%' % (best[0] * 100, cur * 100))
+            else:
+                res = (nm0, w0, '三等分最高 %.0f%% 未高於現行 %.0f%%，維持現行' % (best[0] * 100, cur * 100))
+        except Exception as _e:
+            res = (nm0, w0, '比對異常，維持現行（%s）' % str(_e)[:40])
+    print('📊 安聯基金代理線選用：%s（%s）' % (res[0], res[2]))
+    _FUND_CACHE['pick'] = res
+    return res
+
+
+def fund_frame(period, interval):
+    """回傳 (K 線 df, 依據字串)：月K、週K、日K 先用實際淨值（甲）；盤中或實際淨值不可用時用選定代理線（乙）"""
+    s, src = _fund_nav()
+    if s is not None and interval in ('1d', '1wk', '1mo'):
+        d = _fund_bars(s, interval)
+        if d is not None and len(d) >= 26:
+            return d, '實際淨值（%s；最新淨值日 %s）' % (src, s.index[-1].strftime('%Y/%m/%d'))
+    nm, w, why = _fund_proxy_pick()
+    if s is None:
+        why = '%s；實際淨值未採用：%s' % (why, src)
+    return _proxy_df(w, period, interval), '代理線 %s（%s；%s）' % (nm, '／'.join('%s %.0f%%' % (k, v * 100) for k, v in w.items()), why)
+# 【７-2 完】
 # ============================================================
 # 【８．第一道門檻：買進前提條件執行】（引用第2-1章策略參數）
 # 條件A：近N根任一最低價<=布林下緣 AND RSI上升 AND MACD柱放大
@@ -4932,11 +5129,9 @@ def scan_synthetic_fund(fund_name="安聯月配息基金(合成代標)"):
     global buy_signals, sell_signals
     try:
         print(f"\n🚀 正在啟動合成追蹤：{fund_name}...")
-        def _px(period, interval):
-            _s = _normalize_df(yf.download("SPY", period=period, interval=interval, progress=False))
-            _q = _normalize_df(yf.download("QQQ", period=period, interval=interval, progress=False))
-            _h = _normalize_df(yf.download("HYG", period=period, interval=interval, progress=False))
-            _d = build_fund_proxy_df(_s, _q, _h)
+        _fsrc = {}
+        def _px(period, interval):   # ✅12080343 月K、週K、日K 先用實際淨值（甲），盤中或抓不到用選定代理線（乙）（Ｃ-311）
+            _d, _fsrc[interval] = fund_frame(period, interval)
             return calc_indicators(_d) if _d is not None and len(_d) >= 26 else None
         import json as _js
         _today_f = _now_tw().strftime("%Y-%m-%d"); _cf = '/tmp/kj_fund_gates.json'; _g = None
@@ -4950,7 +5145,7 @@ def scan_synthetic_fund(fund_name="安聯月配息基金(合成代標)"):
             df_mo = _px('5y', '1mo'); df_w = _px('2y', '1wk'); df_d = _px('1y', '1d')
             _sp = lambda d, e: bool(d is not None and stage_pass(d, True, entry=e))
             _g = {'day': _today_f, 'mo_in': _sp(df_mo, True), 'wk_in': _sp(df_w, True), 'd_in': _sp(df_d, True),
-                  'mo_out': _sp(df_mo, False), 'wk_out': _sp(df_w, False), 'd_out': _sp(df_d, False)}
+                  'mo_out': _sp(df_mo, False), 'wk_out': _sp(df_w, False), 'd_out': _sp(df_d, False), 'src': _fsrc.get('1d', '')}
             try:
                 _js.dump(_g, open(_cf, 'w', encoding='utf-8'))
             except Exception:
@@ -5000,15 +5195,15 @@ def scan_synthetic_fund(fund_name="安聯月配息基金(合成代標)"):
                 l_val = float(_df3['Low'].iloc[-1]); bb_val = float(_df3['boll_bot20'].iloc[-1])
                 buy_signals.append(('基金', fund_name, c_price, l_val, bb_val, r_now, r_prev))
                 _per = '月K' if _g['mo_in'] else '週K'
-                msg_body = (f"🔔 {fund_name}（SPY／QQQ／HYG 合成代理線）三道皆通過\n"
+                msg_body = (f"🔔 {fund_name} 三道皆通過\n依據：第一、二道＝{_g.get('src', '') or '同日快取（未記錄依據）'}；第三道 {_iv}＝{_fsrc.get(_iv, '')}\n"
                             f"第一道：{'月K ' if _g['mo_in'] else ''}{'週K' if _g['wk_in'] else ''}｜第二道：日K｜第三道：{_iv}\n"
-                            f"代理價：{c_price:.2f}　RSI：{r_prev:.1f} → {r_now:.1f}\n")
+                            f"第三道價：{c_price:.2f}　RSI：{r_prev:.1f} → {r_now:.1f}\n")
                 send_gmail(f"☁️【雲端】🔔【{_get_period_label(_per)}】基金買進訊號：{fund_name}", msg_body, kind=('晚間2030' if FUND_MAIL_AT_2030 else '一般'), dkey='fund_買進')
             else:
                 _per = '月K' if _g['mo_out'] else '週K'
-                msg_body = (f"🔔 {fund_name}（SPY／QQQ／HYG 合成代理線）出場三道皆通過（出場三項：近5根碰上軌、當根 RSI 轉向、當根 MACD柱 轉向）\n"
+                msg_body = (f"🔔 {fund_name} 出場三道皆通過（出場三項：近5根碰上軌、當根 RSI 轉向、當根 MACD柱 轉向）\n依據：第一、二道＝{_g.get('src', '') or '同日快取（未記錄依據）'}；第三道 {_iv}＝{_fsrc.get(_iv, '')}\n"
                             f"第一道：{'月K ' if _g['mo_out'] else ''}{'週K' if _g['wk_out'] else ''}｜第二道：日K｜第三道：{_iv}\n"
-                            f"代理價：{c_price:.2f}　RSI：{r_prev:.1f} → {r_now:.1f}\n建議：考慮分批贖回或停利\n")
+                            f"第三道價：{c_price:.2f}　RSI：{r_prev:.1f} → {r_now:.1f}\n建議：考慮分批贖回或停利\n")
                 send_gmail(f"☁️【雲端】🔔【{_get_period_label(_per)}】基金出場訊號：{fund_name}", msg_body, kind=('晚間2030' if FUND_MAIL_AT_2030 else '一般'), dkey='fund_出場')
             print(f"✅ {fund_name} 已發送{'買進' if _dir == 'in' else '出場'}訊號（本日第 {_slot} 封）")
     except Exception as e:
@@ -8098,7 +8293,7 @@ def scan_stock_intraday_global():
             _add(c)
         if FUND_INTRADAY_ENABLED and open_cat.get('us'):   # ✅11081315 合成基金每 5 分鐘（美股開市時）
             try:
-                scan_synthetic_fund("SPY / QQQ / HYG三合一追蹤【安聯月配息基金】(合成代標)")
+                scan_synthetic_fund("【安聯月配息基金】")
             except Exception as _fe:
                 print(f'  ⚠️ 即時路線：合成基金異常（{str(_fe)[:40]}）')
         codes = codes[:STOCK_INTRADAY_MAX]
@@ -8291,7 +8486,9 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
 # ============================================================
 # ✅12071715【週日位階提醒】主帥 2026/12/07 17:15 第 2～4 點、17:19 補充（Ｃ-306）
 #   三竹股市 APP 已無比特幣、以太幣、狗狗幣 K 線，也沒有安聯月配息基金與雙貨幣外匯：
-#   每週日 20:32（雲端 stock_scan.yml cron '32 12 * * 0' 與筆電排程同班，SCAN_TYPE=holdings）檢查月K、週K 近 5 根（含當根）：
+#   每週日 20:32（雲端 stock_scan.yml cron '32 12 * * 0' 與筆電排程同班，SCAN_TYPE=holdings）檢查月K 或 週K 近 5 根（含當根）：
+#   ・✅12080343 月K、週K 兩個週期各自判斷，任一週期碰到就列入寄信（or，不是 and；主帥 2026/12/08 01:43：「你應該知道我要的是【月K】 or 【週K】。」；Ｃ-308）
+#   ・安聯月配息基金：只判斷一條線，不是三支 ETF 各自判斷（非 and、非 or；主帥 12/08 01:48 問；Ｃ-308）；✅12080343 這條線先用實際淨值、抓不到才用代理線（fund_frame，與進出場策略看同一條；Ｃ-311）
 #   ・碰軌＝第三章碰軌門檻（_gate_lower／_gate_upper，百分比制與通道制取較嚴者），與條件A～W「近5根碰軌」同一定義
 #   ・做多標的：任一根碰下軌 → 提醒下軌位階
 #   ・專門做空標的（WATCH_SHORT_LIST、HOLDINGS_SHORT，例：EURUSD=X）：任一根碰上軌 → 提醒上軌位階、下軌不提醒
@@ -8303,9 +8500,9 @@ BAND_REMIND_BARS = 5      # 近 5 根（含當根）；主帥 17:15 第 2 點
 BAND_REMIND_GROUPS = [
     ('虛擬幣', [('BTC-USD', '比特幣'), ('ETH-USD', '以太幣'), ('DOGE-USD', '狗狗幣')]),
     ('外匯', [('EURUSD=X', '歐元/美元'), ('USDTWD=X', '美元/台幣'), ('JPY=X', '美元/日圓'), ('GBPJPY=X', '英鎊/日圓'), ('USDCHF=X', '美元/瑞郎')]),
-    ('基金', [('FUND_PROXY', '安聯月配息基金（SPY／QQQ／HYG 三合一合成代標）')]),
+    ('基金', [('FUND_PROXY', '安聯月配息基金（實際淨值；抓不到用代理線）')]),
 ]
-_BAND_SHORT_NAME = {'JPY=X': 'USDJPY', 'FUND_PROXY': '安聯基金代標'}
+_BAND_SHORT_NAME = {'JPY=X': 'USDJPY', 'FUND_PROXY': '安聯基金'}
 
 def _band_fmt(v):
     v = float(v)
@@ -8330,9 +8527,9 @@ def _band_touch(df, side, n=BAND_REMIND_BARS):
     return hits
 
 def _band_df(sym, period, interval):
-    if sym == 'FUND_PROXY':
-        _s, _q, _h = (_normalize_df(yf.download(x, period=period, interval=interval, progress=False)) for x in ('SPY', 'QQQ', 'HYG'))
-        return build_fund_proxy_df(_s, _q, _h)
+    if sym == 'FUND_PROXY':   # ✅12080343 先用實際淨值（甲），抓不到用選定代理線（乙）（Ｃ-311）
+        _d, _FUND_CACHE['band_src_' + interval] = fund_frame(period, interval)
+        return _d
     return _normalize_df(yf.download(sym, period=period, interval=interval, progress=False))
 
 def _weekly_band_reminder(now=None):
@@ -8344,6 +8541,7 @@ def _weekly_band_reminder(now=None):
     for grp, items in BAND_REMIND_GROUPS:
         for sym, nm in items:
             side = 'high' if sym in _short else 'low'
+            # ✅12080343 月K 或 週K：兩個週期各自判斷，任一個碰到就列入（or，不是 and；Ｃ-308）
             for lbl, per, itv in (('月K', '5y', '1mo'), ('週K', '2y', '1wk')):
                 try:
                     h = _band_touch(_band_df(sym, per, itv), side)
@@ -8354,7 +8552,7 @@ def _weekly_band_reminder(now=None):
                 if h:
                     rows[side].append((grp, sym, nm, lbl, h))
     if not rows['low'] and not rows['high']:
-        print('📊 週日位階提醒：月K、週K 近 %d 根皆未觸碰（做多看下軌、專門做空看上軌）→ 不寄信%s' % (BAND_REMIND_BARS, ('；資料不足：' + '、'.join(miss)) if miss else ''))
+        print('📊 週日位階提醒：月K、週K 近 %d 根皆未觸碰（月K 或 週K 任一碰到才寄；做多看下軌、專門做空看上軌）→ 不寄信%s' % (BAND_REMIND_BARS, ('；資料不足：' + '、'.join(miss)) if miss else ''))
         return 0
     _day = now.strftime('%Y-%m-%d')
     if _claim_alert_firebase('band_remind_%s' % _day, _day) is False:
@@ -8368,7 +8566,8 @@ def _weekly_band_reminder(now=None):
         return '【%s】%s：%s' % (tag, grps, its)
     subject = '｜'.join(x for x in (_part('low', '只提醒是下軌位階,非進出場通知'), _part('high', '只提醒是上軌位階,非進出場通知')) if x)
     body = ['週日位階提醒（%s 台灣時間）' % now.strftime('%Y/%m/%d %H:%M'),
-            '規則：月K、週K 近 %d 根（含當根）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(_short)) or '無'),
+            '規則：月K 或 週K 近 %d 根（含當根），兩個週期各自判斷、任一週期碰到就提醒（不必兩個都碰）；安聯月配息基金先看實際淨值、抓不到才看代理線（依據見下方）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(_short)) or '無'),
+            '安聯基金依據：月K＝%s；週K＝%s' % (_FUND_CACHE.get('band_src_1mo', '—'), _FUND_CACHE.get('band_src_1wk', '—')),
             '本信只提醒位階，不是進出場訊號；進出場仍以各條件通知信為準。', '']
     for side, tag in (('low', '下軌位階'), ('high', '上軌位階')):
         if rows[side]:
@@ -8707,7 +8906,7 @@ def main_task():
             scan_limit_up()
         # 🔥 正確位置：美股「所有股票」掃描完後，才執行「一次」基金追蹤
         # 確保此行與 for 垂直對齊（不縮排進去）
-        scan_synthetic_fund("SPY / QQQ / HYG三合一追蹤【安聯月配息基金】(合成代標)")
+        scan_synthetic_fund("【安聯月配息基金】")
 
         # ── 債券基金（EMB/AGG）獨立掃描（各自走台股/美股相同流程）──
         for _bond_ticker in _bond_list():   # ✅11081645 債券含網頁觀察清單債券基金分類（Ｃ-247）
