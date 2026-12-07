@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12052206'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12071727'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -8288,6 +8288,101 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
         print(f'  ⚠️ 15分K掃描整體異常（{str(_e)[:60]}）→ 不影響5分K掃描')
 
 
+# ============================================================
+# ✅12071715【週日位階提醒】主帥 2026/12/07 17:15 第 2～4 點、17:19 補充（Ｃ-306）
+#   三竹股市 APP 已無比特幣、以太幣、狗狗幣 K 線，也沒有安聯月配息基金與雙貨幣外匯：
+#   每週日 20:32（雲端 stock_scan.yml cron '32 12 * * 0' 與筆電排程同班，SCAN_TYPE=holdings）檢查月K、週K 近 5 根（含當根）：
+#   ・碰軌＝第三章碰軌門檻（_gate_lower／_gate_upper，百分比制與通道制取較嚴者），與條件A～W「近5根碰軌」同一定義
+#   ・做多標的：任一根碰下軌 → 提醒下軌位階
+#   ・專門做空標的（WATCH_SHORT_LIST、HOLDINGS_SHORT，例：EURUSD=X）：任一根碰上軌 → 提醒上軌位階、下軌不提醒
+#     （主帥 17:19：「專門做空的【EURUSD=X】改成上軌通知,下軌不要通知。」）
+#   只提醒位階、不是進出場通知；與持股健檢、休市提醒同屬排程提醒，不佔夜間通知信額度；一週一封（Firebase 佔位，雲端與筆電誰先誰寄）
+# ============================================================
+BAND_REMIND_ON = True     # 回滾開關（緊急才用）：False＝停用週日位階提醒
+BAND_REMIND_BARS = 5      # 近 5 根（含當根）；主帥 17:15 第 2 點
+BAND_REMIND_GROUPS = [
+    ('虛擬幣', [('BTC-USD', '比特幣'), ('ETH-USD', '以太幣'), ('DOGE-USD', '狗狗幣')]),
+    ('外匯', [('EURUSD=X', '歐元/美元'), ('USDTWD=X', '美元/台幣'), ('JPY=X', '美元/日圓'), ('GBPJPY=X', '英鎊/日圓'), ('USDCHF=X', '美元/瑞郎')]),
+    ('基金', [('FUND_PROXY', '安聯月配息基金（SPY／QQQ／HYG 三合一合成代標）')]),
+]
+_BAND_SHORT_NAME = {'JPY=X': 'USDJPY', 'FUND_PROXY': '安聯基金代標'}
+
+def _band_fmt(v):
+    v = float(v)
+    return '{:,.0f}'.format(v) if abs(v) >= 1000 else ('{:,.2f}'.format(v) if abs(v) >= 10 else '{:.4f}'.format(v))
+
+def _band_touch(df, side, n=BAND_REMIND_BARS):
+    """回傳觸碰清單；資料不足回 None。side='low' 看最低價 ≤ _gate_lower；'high' 看最高價 ≥ _gate_upper（每根用自己那根的布林通道；第三章碰軌門檻）。"""
+    if df is None or len(df) < 26:
+        return None
+    d = calc_indicators(df.copy())
+    if d is None:
+        return None
+    pcol = 'Low' if side == 'low' else 'High'
+    hits = []
+    for idx, r in d.iloc[-n:].iterrows():
+        bt, bb, p = r.get('boll_top20'), r.get('boll_bot20'), r.get(pcol)
+        if not (pd.notna(bt) and pd.notna(bb) and pd.notna(p)):
+            continue
+        g = _gate_lower(float(bt), float(bb)) if side == 'low' else _gate_upper(float(bt), float(bb))
+        if (float(p) <= g) if side == 'low' else (float(p) >= g):
+            hits.append('%s（%s %s／%s %s）' % (str(idx)[:10], '最低' if side == 'low' else '最高', _band_fmt(p), '下軌' if side == 'low' else '上軌', _band_fmt(bb if side == 'low' else bt)))
+    return hits
+
+def _band_df(sym, period, interval):
+    if sym == 'FUND_PROXY':
+        _s, _q, _h = (_normalize_df(yf.download(x, period=period, interval=interval, progress=False)) for x in ('SPY', 'QQQ', 'HYG'))
+        return build_fund_proxy_df(_s, _q, _h)
+    return _normalize_df(yf.download(sym, period=period, interval=interval, progress=False))
+
+def _weekly_band_reminder(now=None):
+    now = now or _now_tw()
+    if not BAND_REMIND_ON or now.weekday() != 6 or not (20 <= now.hour <= 23):
+        return None
+    _short = set(WATCH_SHORT_LIST) | set(HOLDINGS_SHORT)
+    rows = {'low': [], 'high': []}; miss = []
+    for grp, items in BAND_REMIND_GROUPS:
+        for sym, nm in items:
+            side = 'high' if sym in _short else 'low'
+            for lbl, per, itv in (('月K', '5y', '1mo'), ('週K', '2y', '1wk')):
+                try:
+                    h = _band_touch(_band_df(sym, per, itv), side)
+                except Exception as _e:
+                    print('  ⚠️ 週日位階提醒 %s %s 下載或計算異常：%s' % (sym, lbl, str(_e)[:60])); h = None
+                if h is None:
+                    miss.append('%s %s' % (nm, lbl)); continue
+                if h:
+                    rows[side].append((grp, sym, nm, lbl, h))
+    if not rows['low'] and not rows['high']:
+        print('📊 週日位階提醒：月K、週K 近 %d 根皆未觸碰（做多看下軌、專門做空看上軌）→ 不寄信%s' % (BAND_REMIND_BARS, ('；資料不足：' + '、'.join(miss)) if miss else ''))
+        return 0
+    _day = now.strftime('%Y-%m-%d')
+    if _claim_alert_firebase('band_remind_%s' % _day, _day) is False:
+        print('📊 週日位階提醒：本週已由另一台寄出，略過'); return 0
+    _sn = lambda s: _BAND_SHORT_NAME.get(s, s.replace('-USD', '').replace('=X', ''))
+    def _part(side, tag):
+        if not rows[side]:
+            return ''
+        grps = '、'.join(dict.fromkeys(r[0] for r in rows[side]))
+        its = '、'.join('%s %s' % (_sn(r[1]), r[3]) for r in rows[side])
+        return '【%s】%s：%s' % (tag, grps, its)
+    subject = '｜'.join(x for x in (_part('low', '只提醒是下軌位階,非進出場通知'), _part('high', '只提醒是上軌位階,非進出場通知')) if x)
+    body = ['週日位階提醒（%s 台灣時間）' % now.strftime('%Y/%m/%d %H:%M'),
+            '規則：月K、週K 近 %d 根（含當根）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(_short)) or '無'),
+            '本信只提醒位階，不是進出場訊號；進出場仍以各條件通知信為準。', '']
+    for side, tag in (('low', '下軌位階'), ('high', '上軌位階')):
+        if rows[side]:
+            body.append('■ ' + tag)
+            for grp, sym, nm, lbl, h in rows[side]:
+                body.append('　・[%s] %s %s %s：%s' % (grp, _sn(sym), nm, lbl, '；'.join(h)))
+            body.append('')
+    if miss:
+        body.append('資料不足或下載失敗（本週未判斷）：' + '、'.join(miss))
+    send_gmail(subject, '\n'.join(body), kind='一般')
+    print('📧 週日位階提醒已寄出：' + subject)
+    return len(rows['low']) + len(rows['high'])
+
+
 def main_task():
 
     # 🔥 宣告 global 確保全域共用
@@ -8300,6 +8395,10 @@ def main_task():
     _merge_firebase_holdings()   # ✅09171113 持股清單讀 Firebase（持股健檢與各市場掃描共用）
     if SCAN_TYPE == 'holdings':
         _holiday_eve_notify()   # ✅11081645 休市前一晚提醒（Ｃ-241）
+        try:   # ✅12071715 週日 20:32 虛擬幣／外匯／基金代標 位階提醒（Ｃ-306）；異常不影響休市提醒與持股健檢
+            _weekly_band_reminder()
+        except Exception as _ebr:
+            print('  ⚠️ 週日位階提醒異常：%s' % str(_ebr)[:60])
         if _now_tw().weekday() >= 5:   # ✅11081645 週日 20:32 班只做休市提醒，不做持股健檢
             print('📅 週末班：只做休市前一晚提醒'); return
         if _holdings_sent:
