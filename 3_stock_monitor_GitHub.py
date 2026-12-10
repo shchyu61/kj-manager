@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12100255'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12101708'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -2421,6 +2421,23 @@ def _is_delayed_digest_run():
         return ((int(_cr[1]) + 8) % 24, int(_cr[0])) == tuple(DIGEST_SEND_HHMM) and _in_quiet_hours()
     except Exception:
         return False
+
+def _condw_window_soon(_mins=60, _now=None):
+    """✅12101708【Ｃ-322 Q4 甲】條件W 時間窗（週二、週四 09:05 與 15:05 開窗）開始前 _mins 分鐘內觸發之雲端班次不結束迴圈，空等到開窗接著掃；
+    其餘時段外照舊立即結束（09/26 不空轉原則不變；主帥 2026/09/26 17:12、17:29）。實例：12/08 14:30 觸發那班在 14:34 結束，15:05～19:48 無雲端掃描。"""
+    try:
+        from datetime import timedelta
+        _n = _now or (datetime.utcnow() + timedelta(hours=8))
+        if _n.weekday() not in (1, 3):
+            return False
+        for _hh, _mm in ((9, 5), (15, 5)):
+            _d = _n.replace(hour=_hh, minute=_mm, second=0, microsecond=0) - _n
+            if timedelta(0) < _d <= timedelta(minutes=_mins):
+                print('  ⏳ 條件W：%d 分鐘後開窗（%02d:%02d），本班不結束迴圈（Ｃ-322）' % (int(_d.total_seconds() // 60) + 1, _hh, _mm))
+                return True
+    except Exception:
+        return False
+    return False
 
 def _kj_stop_loop(_why):
     """✅09261759【時段外迴圈自動結束】雲端 yml 的 bash 迴圈看到 /tmp/kj_stop_loop 即停止，不再空轉到 340 分鐘。
@@ -9886,7 +9903,7 @@ if __name__ == "__main__":
             scan_condition_j()
         except Exception as _ej:
             print(f'  ⚠️ 條件J 異常：{str(_ej)[:60]}（不影響條件W）')
-        if _condw_current_window() is None and _condg_window() is None and _condj_window() is None and not _txf_extra_sample_now() and not globals().get('CONDW_FORCE_TEST', False):   # ✅09261759 時段外迴圈自動結束；✅11021823 條件G 時段內續跑
+        if _condw_current_window() is None and _condg_window() is None and _condj_window() is None and not _txf_extra_sample_now() and not _condw_window_soon(60) and not globals().get('CONDW_FORCE_TEST', False):   # ✅09261759 時段外迴圈自動結束；✅11021823 條件G 時段內續跑
             _kj_stop_loop('條件W')
         time.sleep(3)
         exit()
