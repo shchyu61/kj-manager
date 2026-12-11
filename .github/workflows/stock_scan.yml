@@ -1,3 +1,4 @@
+# ✅12120102（Ｃ-327）主帥 2026/12/12 01:02 選甲：Google Apps Script 每分鐘檢查、到點以 workflow_dispatch 準時觸發並帶 inputs.cron（＝要模擬的排程字串）；GitHub 自己的排程照舊保留當備援（延遲班由程式歸原日期，Ｃ-324、Ｃ-326）
 # ══════════════════════════════════════════════════════════════
 # ★★★【自我舉證表】(09021415)　依鐵律ＡＭ２５②：每條關鍵結論須指回來源
 # ══════════════════════════════════════════════════════════════
@@ -131,6 +132,12 @@ on:
 
   # 允許手動觸發（測試用）
   workflow_dispatch:
+    inputs:
+      cron:
+        description: '模擬排程字串（Apps Script 準時觸發用；手動執行請留空）'
+        type: string
+        required: false
+        default: ''
 
 # ✅08251403【新增 concurrency】主帥指示「AI 若要我自己加，必須由AI自己加」，
 #   ★本區塊由 AI 直接加好，主帥不需要動手編輯任何一行。
@@ -158,10 +165,10 @@ jobs:
     #   原排除的三個 08032126 日盤補班已於本輪刪除，故一併移出 if。
     # ✅09261759 排除對象同步：期貨三班（週二四夜盤、週三五日盤）與極端異動輕量班
     if: >-
-      github.event.schedule != '2 12 * * 1-5' && github.event.schedule != '32 12 * * 1-5' && github.event.schedule != '32 12 * * 0'
-      && github.event.schedule != '8 7-15 * * 2,4' && github.event.schedule != '8 16-23 * * 2,4'
-      && github.event.schedule != '8 0-5 * * 3,5' && github.event.schedule != '17 1-5 * * 1-5'
-      && github.event.schedule != '8 1-3 * * 2,4'
+      (github.event.schedule || inputs.cron) != '2 12 * * 1-5' && (github.event.schedule || inputs.cron) != '32 12 * * 1-5' && (github.event.schedule || inputs.cron) != '32 12 * * 0'
+      && (github.event.schedule || inputs.cron) != '8 7-15 * * 2,4' && (github.event.schedule || inputs.cron) != '8 16-23 * * 2,4'
+      && (github.event.schedule || inputs.cron) != '8 0-5 * * 3,5' && (github.event.schedule || inputs.cron) != '17 1-5 * * 1-5'
+      && (github.event.schedule || inputs.cron) != '8 1-3 * * 2,4'
     runs-on: ubuntu-latest
     timeout-minutes: 55    # 台股1827支掃描需要約45分鐘，設55分鐘避免超時
 
@@ -220,10 +227,10 @@ jobs:
     # ✅ 08031611：同上，排除持股健檢專屬班次(台灣20:00)，行為其餘不變。
     # ✅09261759 只在主帥週選擇權時段：週二、週四 15:08 起 → 週三、週五 13:08
     if: >-
-      github.event.schedule == '8 7-15 * * 2,4' || github.event.schedule == '8 16-23 * * 2,4'
-      || github.event.schedule == '8 0-5 * * 3,5'
-      || github.event.schedule == '8 1-3 * * 2,4'
-      || github.event_name == 'workflow_dispatch'
+      (github.event.schedule || inputs.cron) == '8 7-15 * * 2,4' || (github.event.schedule || inputs.cron) == '8 16-23 * * 2,4'
+      || (github.event.schedule || inputs.cron) == '8 0-5 * * 3,5'
+      || (github.event.schedule || inputs.cron) == '8 1-3 * * 2,4'
+      || (github.event_name == 'workflow_dispatch' && inputs.cron == '')
     runs-on: ubuntu-latest
     timeout-minutes: 358   # ✅09231655 乙2；✅09261759 甲-3：內部迴圈改 340 分鐘，留 18 分鐘餘裕
 
@@ -284,7 +291,7 @@ jobs:
     concurrency:
       group: ${{ github.workflow }}-twext
       cancel-in-progress: false
-    if: github.event.schedule == '17 1-5 * * 1-5'
+    if: (github.event.schedule || inputs.cron) == '17 1-5 * * 1-5'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -321,7 +328,7 @@ jobs:
       group: ${{ github.workflow }}-holdings
       cancel-in-progress: false
     # ✅08301755【ＡＭ１④】新增 '30 12'（台灣20:30）班次，否則睡眠時段跳過的通知不會再出現。
-    if: github.event.schedule == '2 12 * * 1-5' || github.event.schedule == '32 12 * * 1-5' || github.event.schedule == '32 12 * * 0' || github.event_name == 'workflow_dispatch'
+    if: (github.event.schedule || inputs.cron) == '2 12 * * 1-5' || (github.event.schedule || inputs.cron) == '32 12 * * 1-5' || (github.event.schedule || inputs.cron) == '32 12 * * 0' || (github.event_name == 'workflow_dispatch' && inputs.cron == '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
