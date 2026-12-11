@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12101708'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12120102'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -2408,14 +2408,25 @@ def _pending_save(_items):
         print(f'  ❌ 待補寄清單寫入失敗：{str(_e)[:80]}')
         return False
 
+def _kj_event_cron():
+    """✅12120102（Ｃ-327）GitHub 觸發事件之 cron 字串：排程事件取 schedule；Apps Script 準時觸發（workflow_dispatch）取 inputs.cron；本機與手動執行回傳空字串（主帥 2026/12/12 01:02 選甲）"""
+    try:
+        _p = os.environ.get('GITHUB_EVENT_PATH', '')
+        if not _p or not os.path.exists(_p):
+            return ''
+        with open(_p, 'r', encoding='utf-8') as _f:
+            _ev = json.load(_f) or {}
+        return ' '.join(str(_ev.get('schedule') or (_ev.get('inputs') or {}).get('cron') or '').split())
+    except Exception:
+        return ''
+
 def _is_delayed_digest_run():
     """本次執行是否為被延到睡眠時段的 20:30 班（讀 GitHub 排程事件的 cron 字串；本機一律 False）"""
     try:
         _p = os.environ.get('GITHUB_EVENT_PATH', '')
         if not _p or not os.path.exists(_p):
             return False
-        with open(_p, 'r', encoding='utf-8') as _f:
-            _cr = str((json.load(_f) or {}).get('schedule') or '').split()
+        _cr = _kj_event_cron().split()   # ✅12120102（Ｃ-327）準時觸發帶 inputs.cron 亦適用
         if len(_cr) < 2 or not (_cr[0].isdigit() and _cr[1].isdigit()):
             return False
         return ((int(_cr[1]) + 8) % 24, int(_cr[0])) == tuple(DIGEST_SEND_HHMM) and _in_quiet_hours()
@@ -2465,13 +2476,12 @@ def _tw_scan_slot():
         _p = _o.environ.get('GITHUB_EVENT_PATH', '')
         if not _p or not _o.path.exists(_p):
             return None
-        with open(_p, 'r', encoding='utf-8') as _f:
-            _cr = ' '.join(str((_j.load(_f) or {}).get('schedule') or '').split())
+        _cr = _kj_event_cron()   # ✅12120102（Ｃ-327）準時觸發帶 inputs.cron 亦適用
         return {'0 4 * * 1-5': '1200', '0 2 * * 6': 'sat'}.get(_cr)
     except Exception:
         return None
 
-def _tw_scan_status_write(_slot, _by, _hhmm):
+def _tw_scan_status_write(_slot, _by, _hhmm, _date=None):
     """✅09261759【提醒功能甲案】把台股掃描實際由誰、幾點執行寫入 Firestore（artifacts/{appId}/public/tw_scan_status），供網頁顯示
     「筆電排程要不要開／可以關」。只寫狀態、不寄信（主帥 16:55：不要每天固定寄信，避免狼來了）。"""
     try:
@@ -2486,7 +2496,7 @@ def _tw_scan_status_write(_slot, _by, _hhmm):
         _g = _rq.get(_url, headers=_h, timeout=10)
         if _g.status_code == 200:
             _old = _j.loads((((_g.json() or {}).get('fields') or {}).get('hist') or {}).get('stringValue', '[]'))
-        _d = _now_tw().strftime('%Y-%m-%d')
+        _d = _date or _now_tw().strftime('%Y-%m-%d')   # ✅12120102（Ｃ-324）跨日遲到班次歸排程原日期
         _old = [x for x in _old if x.get('date') != _d or x.get('slot') != _slot] + [{'date': _d, 'slot': _slot, 'by': _by, 'at': _hhmm}]
         _r = _rq.patch(_url, headers=_h, timeout=10, json={'fields': {'hist': {'stringValue': _j.dumps(_old[-14:], ensure_ascii=False)}}})
         return _r.status_code in (200, 201)
@@ -2805,7 +2815,7 @@ def write_cloud_heartbeat(ok=True, sent=0, err=''):
         # ✅09251623【⑦ 心跳只算準時】房租 09251438 ⑦（主帥 09/25 08:57 回報：延到 01:25 執行、寄出 0 封，仍顯示「連續 3 天正常」）：
         #   ★連續天數與近 7 天日期只記【非睡眠時段】成功執行的日子；★舊紀錄算法不同，首次換算時不沿用（比照房租版）。
         _trig = os.environ.get('GITHUB_EVENT_NAME', '')   # ✅09281149 房租 09281031 三之二③ N-11：手動執行（workflow_dispatch）不計入連續準時天數
-        _ontime = bool(ok) and not _in_quiet_hours(_dt) and _trig != 'workflow_dispatch'
+        _ontime = bool(ok) and not _in_quiet_hours(_dt) and (_trig != 'workflow_dispatch' or bool(_kj_event_cron()))   # ✅12120102（Ｃ-327）Apps Script 準時觸發（帶 cron）算準時；手動執行（不帶 cron）照舊不算
         if _sv('streak_rule') != 'ontime':
             _dates, _streak = [], 0
         if ok:
@@ -7658,7 +7668,13 @@ def check_holdings_health():
     try:
         _hn = _now_tw(); _hk = 'holdings_health_%s' % _hn.strftime('%Y-%m-%d')   # ✅11182317 每晚只寄一封（20:02 寄出後 20:32 不再寄；主帥 11/18 第 2 點；Ｃ-291；前案：11081645 同一時段一封）；舊註：   # ✅11081645 雲端與筆電同一時段只寄一封（主帥 2026/11/08 16:15 第 2 點：「搞什麼?我不是早就定案【本機版】【網頁版】【雲端版】都要同步改版和一樣內容和時間和程式碼嗎?為什麼到今天2026/11/8了,竟然還有【沒有20 點班次】或【三版不一致】的情形發生!!!?」；16:19：「補充,一樣只要寄1次通知信就好,不要本機版和網頁版各寄1封吵到我!」）
         _body = _body + _hold_diff_note()   # ✅11081645 附持股兩版不一致提醒（Ｃ-247）
-        if _claim_alert_firebase(_hk, _hn.strftime('%Y-%m-%d')) is False:
+        _hd = _hn.strftime('%Y-%m-%d')
+        if IS_GITHUB_ACTIONS and os.environ.get('GITHUB_EVENT_NAME', '') == 'schedule' and _hn.hour * 60 + _hn.minute < 19 * 60 + 30:   # ✅12120102（Ｃ-326）GitHub 把 20:02／20:32 排程延到隔天才送達（實測 12/03～12/10 延遲 2.7～17.5 小時）→ 歸前一晚之班次，不佔今晚（實例：12/10 10:37 送達之 12/09 晚間班佔走 12/10 晚間，筆電 20:02 被擋）
+            from datetime import timedelta as _tdh
+            _hd = (_hn - _tdh(days=1)).strftime('%Y-%m-%d'); _hk = 'holdings_health_%s' % _hd
+            print(f'  ⚠️ 持股健檢：本班是前一晚 20:02／20:32 排程，GitHub 延到 {_hn.strftime("%m/%d %H:%M")} 才送達 → 歸 {_hd} 晚間班（Ｃ-326）')
+            _body = _body + '\n※ 本信為 %s 晚間持股健檢；GitHub 排程延遲至 %s 才執行（前一晚筆電未寄出才由雲端補寄；Ｃ-326）\n' % (_hd, _hn.strftime('%Y/%m/%d %H:%M'))
+        if _claim_alert_firebase(_hk, _hd) is False:
             print('🔕 持股健檢：本時段已由另一台寄出'); return
         _absorbed = _absorb_pending_exit([_x for _v in _alert_nm.values() for _x in _v], _pending_load())   # ✅12100255 同一持股同一晚只寄一封出場信（Ｃ-317）
         if _absorbed:
@@ -8794,6 +8810,11 @@ def main_task():
     _slot14 = _tw_scan_slot() if (SCAN_TYPE in ('tw', 'tw_full') and TEST_MODE is False) else None
     if _slot14:
         _t14 = _now_tw(); _d14 = _t14.strftime('%Y-%m-%d'); _hm14 = _t14.strftime('%H:%M')
+        _xd14 = False
+        if IS_GITHUB_ACTIONS and _slot14 == '1200' and os.environ.get('GITHUB_EVENT_NAME', '') == 'schedule' and _t14.hour * 60 + _t14.minute < 11 * 60 + 45:   # ✅12120102（Ｃ-324）GitHub 把 12:00 排程事件延到隔天 11:45 前才送達 → 歸前一交易日之 12:00 班（實例：12/10 12:00 事件於 12/11 03:19 送達，佔走 12/11 班次）
+            from datetime import timedelta as _td14
+            _d14 = (_t14 - _td14(days=3 if _t14.weekday() == 0 else 1)).strftime('%Y-%m-%d'); _hm14 = '次日' + _hm14; _xd14 = True
+            print(f'  ⚠️ 本班是 12:00 排程事件，卻在隔天 {_t14.strftime("%H:%M")} 才送達（GitHub 跨日延遲）→ 歸 {_d14} 之 12:00 班，不佔今日班次（Ｃ-324）')
         _cl14 = _claim_alert_firebase(f'twscan_{_slot14}', _d14)
         if _cl14 is None and not IS_GITHUB_ACTIONS:   # ✅09291837 筆電登記失敗須醒目告知（主帥 09/29 18:37）
             print('  ⚠️⚠️ 筆電無法在雲端登記「今日 %s 班已掃」（缺 Firebase 金鑰檔或連線失敗）→ 雲端備援仍會重掃並寄提醒信' % _slot14)
@@ -8802,14 +8823,14 @@ def main_task():
                 active_markets.remove('TW')
             print(f'  ⏭️ 台股 {_slot14} 班今日已由另一台機器執行，本班不再掃台股（同班只跑一次）')
             if IS_GITHUB_ACTIONS and _slot14 == '1200':
-                _tw_scan_status_write('1200c', '雲端備援抵達', _hm14)   # 記下雲端備援幾點到，網頁據此判斷筆電排程可否關閉
+                _tw_scan_status_write('1200c', '雲端備援抵達', _hm14, _d14)   # 記下雲端備援幾點到，網頁據此判斷筆電排程可否關閉
         else:
             if 'TW' not in active_markets and not _tw_market_closed_today():
                 active_markets.append('TW')
                 print(f'  ✅ 甲-1：本班為台股掃描班（{_slot14}），不論執行時點一律掃台股（GitHub 排程延後不再整班跳過）')
             _by14 = '雲端' if IS_GITHUB_ACTIONS else '筆電'
-            _tw_scan_status_write(_slot14, _by14, _hm14)
-            if _slot14 == '1200' and _cl14 is True:
+            _tw_scan_status_write(_slot14, _by14, _hm14, _d14)
+            if _slot14 == '1200' and _cl14 is True and not _xd14:
                 _holiday_preview_notice(_t14)   # ✅10100148 休市預告：休市前一個台股交易日 12:00 班寄一次（主帥 2026/10/10 01:53）
             if IS_GITHUB_ACTIONS and _slot14 == '1200' and _t14.hour * 60 + _t14.minute > 12 * 60 + 30 \
                     and _claim_alert_firebase('twremind_1200', _d14) is True:
