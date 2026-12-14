@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12120102'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12141051'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -8700,6 +8700,46 @@ def _band_df(sym, period, interval):
         return _d
     return _normalize_df(yf.download(sym, period=period, interval=interval, progress=False))
 
+BAND_KEEP_LAST = 2        # ✅12141051 每個標的每個週期只列最新一期和前一期（主帥 2026/12/14 10:51 第 3 點：「不需要這麼多,只要保留最新一期和前一期就好。因為這不是進出場策略,不看有沒有V轉或A轉」；Ｃ-334）
+BAND_PERIOD_ICON = {'月K': '🟪', '週K': '🟦'}   # ✅12141051 月K、週K 專屬小圖（主帥 10:51 第 3 點「(月K的專屬小圖或顏色)」；Ｃ-334）
+
+def _band_compose(now, rows, miss, short):
+    """✅12141051 週日位階提醒主旨與主文（主帥 2026/12/14 10:51 第 2～4 點；Ｃ-334）：【1】標題與規則、【2】起位階段；
+    每個標的一個【n-j】、同類別相鄰、類別之間空 3 行；每個週期只列最新兩期；做多下軌、做空上軌同格式（鏡像）。"""
+    _sn = lambda s: _BAND_SHORT_NAME.get(s, s.replace('-USD', '').replace('=X', ''))
+    def _grp(side):   # [(類別, [(sym, nm, [(lbl, hits)])])]，保持 BAND_REMIND_GROUPS 順序
+        out = []
+        for grp, sym, nm, lbl, h in rows[side]:
+            if not out or out[-1][0] != grp: out.append((grp, []))
+            if not out[-1][1] or out[-1][1][-1][0] != sym: out[-1][1].append((sym, nm, []))
+            out[-1][1][-1][2].append((lbl, h))
+        return out
+    def _part(side, tag):   # 主旨：主帥 10:51 第 4 點「至於gmail主旨是否要再簡化,由AI決定。」
+        if not rows[side]:
+            return ''
+        return '【%s】%s' % (tag, '。'.join('%s：%s' % (g, '；'.join('%s %s' % (_sn(s), '、'.join(l for l, _h in ps)) for s, _n, ps in its)) for g, its in _grp(side)))
+    subject = '｜'.join(x for x in (_part('low', '只提醒是下軌位階,非進出場通知'), _part('high', '只提醒是上軌位階,非進出場通知')) if x)
+    IN = '　　　'
+    body = ['【1】週日位階提醒（%s 台灣時間）' % now.strftime('%Y/%m/%d %H:%M'), '',
+            IN + '【1-1】規則：月K 或 週K 近 %d 根（含當根），兩個週期各自判斷、任一週期碰到就提醒（不必兩個都碰）；安聯月配息基金先看實際淨值、抓不到才看代理線（依據見下方）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(short)) or '無'), '',
+            IN + '【1-2】安聯基金依據：月K＝%s；週K＝%s' % (_FUND_CACHE.get('band_src_1mo', '—'), _FUND_CACHE.get('band_src_1wk', '—')), '',
+            IN + '【1-3】本信只提醒位階，不是進出場訊號；進出場仍以各條件通知信為準。']
+    n = 2
+    for side, tag in (('low', '下軌位階'), ('high', '上軌位階')):
+        if not rows[side]:
+            continue
+        body += ['', '', '', '【%d】■ %s' % (n, tag)]
+        for ci, (grp, its) in enumerate(_grp(side)):
+            if ci:
+                n += 1
+            for j, (sym, nm, ps) in enumerate(its, 1):
+                body += (['', '', ''] if (ci and j == 1) else ['']) + [IN + '【%d-%d】' % (n, j)]
+                body += ['　・[%s] %s %s %s%s：%s' % (grp, _sn(sym), nm, lbl, BAND_PERIOD_ICON.get(lbl, ''), '；'.join(h[-BAND_KEEP_LAST:])) for lbl, h in ps]
+        n += 1
+    if miss:
+        body += ['', '', '', '【%d】資料不足或下載失敗（本週未判斷）：%s' % (n, '、'.join(miss))]
+    return subject, body
+
 def _weekly_band_reminder(now=None):
     now = now or _now_tw()
     if not BAND_REMIND_ON or now.weekday() != 6 or not (20 <= now.hour <= 23):
@@ -8725,26 +8765,7 @@ def _weekly_band_reminder(now=None):
     _day = now.strftime('%Y-%m-%d')
     if _claim_alert_firebase('band_remind_%s' % _day, _day) is False:
         print('📊 週日位階提醒：本週已由另一台寄出，略過'); return 0
-    _sn = lambda s: _BAND_SHORT_NAME.get(s, s.replace('-USD', '').replace('=X', ''))
-    def _part(side, tag):
-        if not rows[side]:
-            return ''
-        grps = '、'.join(dict.fromkeys(r[0] for r in rows[side]))
-        its = '、'.join('%s %s' % (_sn(r[1]), r[3]) for r in rows[side])
-        return '【%s】%s：%s' % (tag, grps, its)
-    subject = '｜'.join(x for x in (_part('low', '只提醒是下軌位階,非進出場通知'), _part('high', '只提醒是上軌位階,非進出場通知')) if x)
-    body = ['週日位階提醒（%s 台灣時間）' % now.strftime('%Y/%m/%d %H:%M'),
-            '規則：月K 或 週K 近 %d 根（含當根），兩個週期各自判斷、任一週期碰到就提醒（不必兩個都碰）；安聯月配息基金先看實際淨值、抓不到才看代理線（依據見下方）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(_short)) or '無'),
-            '安聯基金依據：月K＝%s；週K＝%s' % (_FUND_CACHE.get('band_src_1mo', '—'), _FUND_CACHE.get('band_src_1wk', '—')),
-            '本信只提醒位階，不是進出場訊號；進出場仍以各條件通知信為準。', '']
-    for side, tag in (('low', '下軌位階'), ('high', '上軌位階')):
-        if rows[side]:
-            body.append('■ ' + tag)
-            for grp, sym, nm, lbl, h in rows[side]:
-                body.append('　・[%s] %s %s %s：%s' % (grp, _sn(sym), nm, lbl, '；'.join(h)))
-            body.append('')
-    if miss:
-        body.append('資料不足或下載失敗（本週未判斷）：' + '、'.join(miss))
+    subject, body = _band_compose(now, rows, miss, _short)   # ✅12141051 新格式（Ｃ-334）
     send_gmail(subject, '\n'.join(body), kind='一般')
     print('📧 週日位階提醒已寄出：' + subject)
     return len(rows['low']) + len(rows['high'])
