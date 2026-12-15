@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12150515'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12151612'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -6591,6 +6591,7 @@ CONDGI_DELAY_NOTE_ENABLED = True   # ✅11101301 條件G、條件I 用 Yahoo 資
 CONDGI_START_MAX_RUN    = 5    # ✅11170652 起漲／起跌點：判斷用的K棒往前數，同方向K棒（做多數紅K、做空數黑K）已連續超過 5 根 → 不算起漲（起跌）點，不發（主帥 2026/11/15 22:39 第 4 點 a、b；Ｃ-268）
 CONDGI_DELAY_PROOF_MIN  = 15   # ✅11170652 實測延遲（現在時間 − 判斷用K棒收完時間）超過 15 分鐘才寫「延遲」；反向建議另須期交所即時K棒證明原方向已結束（同上第 4 點 a；Ｃ-268）
 CONDGI_LIVE_MAX_AGE_MIN = 10   # ✅11170652 期交所台指期快照最後一根收完距現在超過 10 分鐘＝不夠新，不拿來當證明
+CONDGI_REV_NEED_15M     = True  # ✅12151612 反向建議須期交所台指期 5分K 與 15分K 的 MACD柱、RSI(5)、RSI(10) 都已反向才附（主帥 2026/12/15 約 15:05 選甲；12/15 09:23 條件G 只因 5分K 09:20 一根反彈就建議改 buy CALL，之後續跌；近 4 週回測 7 封：現行反向 1 次錯 1 次、甲 0 次錯 0 次；Ｃ-342；False＝回到 11170652 只看 5分K，回滾開關）
 
 
 def _condi_turn(mh, is_long):
@@ -6654,6 +6655,15 @@ def _condgi_live_state(d, now=None, loader=None):
         _run = _kbar_run(_x, _up)
         _a, _b = ('↑', '↓') if _up else ('↓', '↑')
         _kn = '紅K' if _up else '黑K'; _sp = '漲' if _up else '跌'
+        if _opp and CONDGI_REV_NEED_15M:   # ✅12151612 5分K 翻了還要 15分K 也翻才算原方向結束（主帥 12/15 選甲；Ｃ-342）
+            _q = _resample_15m(_df)
+            _y = calc_indicators(_q.copy()) if (_q is not None and len(_q) >= 35) else None
+            if _y is None or len(_y) < 3:
+                return 'hold', f'期交所台指期 5分K {_ts} 三項{_b}，但 15分K 指標算不出來，無法證明原方向已結束'
+            _q0, _q1 = float(_y['macd_hist'].iloc[-1]), float(_y['macd_hist'].iloc[-2]); _tq = _cw_bar_ts(_y)[-5:]
+            if not (((_q0 < _q1) if _up else (_q0 > _q1)) and _rsi_dir_ok(_y, not _up)):
+                return 'hold', f'期交所台指期 5分K {_ts}：MACD柱{_b}、RSI(5){_b}、RSI(10){_b}，但 15分K {_tq} 沒有同步反向（只是 5分K 短暫{"回檔" if _up else "反彈"}，原方向未結束）'
+            return 'opp', f'期交所台指期 5分K {_ts} 與 15分K {_tq}：MACD柱{_b}、RSI(5){_b}、RSI(10){_b}（原方向已結束）'
         if _opp:
             return 'opp', f'期交所台指期 5分K {_ts}：MACD柱{_b}、RSI(5){_b}、RSI(10){_b}（原方向已結束）'
         if _same and _run > CONDGI_START_MAX_RUN:
@@ -6686,7 +6696,9 @@ def _condgi_delay_note(name, close, d, bar_end=None, bar_lab='', now=None, live=
             return f"⏱【{name} 判斷用K棒】{_bl}，距現在 {_dm} 分鐘（未超過 {CONDGI_DELAY_PROOF_MIN} 分鐘，不算延遲）\n\n", ''
         _o, _r = ('buy CALL', 'buy PUT') if d == 'buy' else ('buy PUT', 'buy CALL')
         _st, _why = live if live is not None else _condgi_live_state(d, now)
-        _head = f"⏱⚠️【{name} 實測延遲 {_dm} 分鐘】判斷用K棒：{_bl}\n"
+        _head = f"⏱⚠️【{name} 實測延遲 {_dm} 分鐘】判斷用K棒：{_bl}\n"   # ✅12151612 加延遲說明（主帥 12/15 14:13 第 2 點 b：「不是已經有防延遲了嗎?」）
+        if '^TWII' in _lab:
+            _head += '　（分鐘數＝寄信當下 − 判斷用K棒收完時間；^TWII 是 Yahoo 報價，資料本身就落後，雲端排程準時也會有這段時間差）\n'
         if _st == 'opp':
             try:
                 _hn = get_weekly_option_hint(close, 'sell' if d == 'buy' else 'buy')
@@ -6694,6 +6706,8 @@ def _condgi_delay_note(name, close, d, bar_end=None, bar_lab='', now=None, live=
                 _hn = ''
             return (_head + f"💡【反向建議】原本要做 {_o}，建議改做 {_r}\n　證明：{_why}\n\n",
                     (f"\n\n— 反向（{_r}）履約價參考 —{_hn}" if _hn else ''))
+        if _st == 'hold':   # ✅12151612 只有 5分K 翻、15分K 沒翻＝照原方向（Ｃ-342）
+            return _head + f"✅【照原方向 {_o}，不附反向建議】{_why}\n\n", ''
         if _st == 'same':
             return _head + f"✅【照原方向 {_o}，不附反向建議】證明：{_why}\n\n", ''
         if _st == 'late':
@@ -6848,7 +6862,7 @@ def _condi_send(wid, df5, df15, src, now_str_f):
                f"判斷用K棒時間：{h['bar_ts'] or '未取得'}\n進場窗：{wid}\n時間：{now_str_f}"
                + _us_premarket_ref() + get_weekly_option_hint(h['close'], _dir))
         # ✅11170652 一律寫出判斷用K棒與實測延遲；超過 15 分鐘才寫延遲，反向建議須期交所即時K棒證明（Ｃ-268；取代 11101301 只看資料來源名稱）
-        _gh, _gt = _condgi_delay_note('條件I', h['close'], _dir, bar_end=h.get('bar_end'), bar_lab=('台指期 ' if '期交所' in str(src) else '^TWII ') + h['label']); msg = _gh + msg + _gt
+        _gh, _gt = _condgi_delay_note('條件I', h['close'], _dir, bar_end=h.get('bar_end'), bar_lab=('台指期 ' if '期交所' in str(src) else '^TWII ') + h['label']); msg = _gh + _rev_one_side(msg, h['close'], _dir, _gt) + _gt
         _ok = send_gmail(f"☁️【雲端】⭐條件I週選{'做空' if _dir == 'sell' else '買進'} 台指 - {now_str_f}", msg, urgent=True)
         if _ok: _cond_fired_mark(_dir, '條件I')   # ✅11170436
         print(f"  {'✅' if _ok else '❌'} 條件I {_ti}／{h['label']}（本窗第{_slot}次）{'已發送' if _ok else '發送失敗'}")
@@ -6890,6 +6904,21 @@ def _condw_run_ok(df, d, label=''):
         return False
     except Exception:
         return True
+
+def _rev_one_side(body, close, d, tail, hint=None):
+    """✅12151612【反向建議時信裡只留一個方向】主帥 2026/12/15 14:13 第 2 點 a：「…【📋 週選擇權建議（做空（buy PUT））】【📋 週選擇權建議（做多（buy CALL））】你是要我做多還是做空?你在耍我嗎!!!?」（Ｃ-342）
+    有反向段（tail 非空）→ 把原方向那整段週選擇權建議換成一行說明，信裡只剩建議方向一段；沒有反向段 → 原樣不動。判斷、方向、配額、去重不變。"""
+    if not tail:
+        return body
+    try:
+        _h = hint if hint is not None else get_weekly_option_hint(close, d)
+        if _h and _h in body:
+            _o = 'buy CALL' if d == 'buy' else 'buy PUT'
+            body = body.replace(_h, f"\n\n（原訊號 {_o} 已改反向建議，原方向履約價不列，避免兩個方向並列）", 1)
+    except Exception:
+        pass
+    return body
+
 
 def _delay_rev_subject(subject, body):
     """✅12050846 延遲反向建議寫進主旨（主帥 2026/11/18 23:46 第 3 點：「…請直接在主旨建議我【因延遲建議改做空】或【因延遲建議改buy put】。」；Ｃ-295）
@@ -7084,7 +7113,7 @@ def scan_condition_w():
                    f"判斷用K棒時間：{r.get('bar_ts') or '未取得'}（{r['label']} 最後一根的起點；資料：{_src}；✅10261313 Ｃ-193）"
                    + _us_premarket_ref() + _opt_hint)
             _dn_h, _dn_t = _condw_delay_note(r['close'], _dir) if _txf5 is None else ('', '')   # ✅10161937 主帥 10/16 14:01 第 7 點；✅11081315 用期交所即時快照判斷時不附（主帥 11/06 20:52 第 2 題甲案：「好,採用你的建議,我選甲案。」；Ｃ-230）
-            msg = _dn_h + msg + _dn_t
+            msg = _dn_h + _rev_one_side(msg, r['close'], _dir, _dn_t) + _dn_t
             _ok = send_gmail(f"☁️【雲端】⭐條件W週選{'買進' if _dir=='buy' else '做空'} "
                              f"{CONDW_TARGET} - {now_str_f}", msg, urgent=True)
             print(f"  {'✅' if _ok else '❌'} 條件W {_title}／{r['label']}"
@@ -7315,7 +7344,7 @@ def scan_condition_g():
                  f"★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n"
                  f"（✅11021443 條件G；主帥 2026/11/02 14:20 第 3、4 點、14:43 選案「1甲、2AB、3第1～2根、4同W」）" + _hint)
         if r.get('close'):   # ✅11170652 寫出判斷用K棒與實測延遲；反向建議須期交所即時K棒證明（Ｃ-268；取代 11101301 固定句）
-            _gh, _gt = _condgi_delay_note('條件G', r['close'], d, bar_end=r.get('bar_end'), bar_lab='^TWII 5分K', now=now); _body = _gh + _body + _gt
+            _gh, _gt = _condgi_delay_note('條件G', r['close'], d, bar_end=r.get('bar_end'), bar_lab='^TWII 5分K', now=now); _body = _gh + _rev_one_side(_body, r['close'], d, _gt, _hint) + _gt
         _ok = send_gmail(_subj, _body, urgent=True)
         if _ok: _cond_fired_mark(d, '條件G')   # ✅11170436
         print(f"  {'✅' if _ok else '❌'} 條件G {_nm}{' ' + _op}{'已發送' if _ok else '發送失敗'}")
@@ -7446,7 +7475,7 @@ def scan_condition_j():
                  f"判斷用K棒時間：{h['bar_ts'] or '未取得'}\n出場：同條件W\n時間：{now_str}\n"
                  f"備註：{CONDJ_NOTE}（{CONDJ_NOTE_WHY}）" + _hint)
         try:
-            _gh, _gt = _condgi_delay_note('條件J', h['close'], d, bar_end=h.get('bar_end'), bar_lab='台指期 15分K', now=now); _body = _gh + _body + _gt
+            _gh, _gt = _condgi_delay_note('條件J', h['close'], d, bar_end=h.get('bar_end'), bar_lab='台指期 15分K', now=now); _body = _gh + _rev_one_side(_body, h['close'], d, _gt, _hint) + _gt
         except Exception:
             pass
         if not _mail_budget_claim('條件J'):   # ✅11182317 夜盤／日盤合計配額（Ｃ-288）

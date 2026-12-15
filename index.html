@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12080343</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12151612</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -3321,6 +3321,7 @@
         };
         // ✅11170652【條件G、條件I：起漲／起跌點加嚴、延遲實測、反向建議須證明】主帥 2026/11/15 22:39 第 4 點 a、b（Ｃ-268）；與本機、雲端版 _kbar_run、_condgi_live_state、_condgi_delay_note 相同
         window.CONDGI_START_MAX_RUN = 5; window.CONDGI_DELAY_PROOF_MIN = 15; window.CONDGI_LIVE_MAX_AGE_MIN = 10;
+        window.CONDGI_REV_NEED_15M = true;   // ✅12151612 反向建議須期交所台指期 5分K 與 15分K 三項都已反向才附（主帥 2026/12/15 約 15:05 選甲；Ｃ-342；false＝回到只看 5分K，回滾開關；與本機、雲端 CONDGI_REV_NEED_15M 相同）
         window.CONDG_YELLOW_HL = true; window.CONDG_RED_USE_HL = true;   // ✅11170652 條件G 黃框甲案（看進行中的當根：做空＝當根最低價跌破前1根最低價；做多＝當根最高價突破前1根最高價）、紅框當根用最低價／最高價；false＝回到 11021823（主帥 2026/11/16 09:55 選甲；Ｃ-272）
         window._hmTW = (s) => new Date(s * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' });
         window._kbarRun = (op, c, isLong, i) => { let k = (i == null ? c.length - 1 : i), n = 0; while (k >= 0 && (isLong ? c[k] > op[k] : c[k] < op[k])) { n++; k--; } return n; };
@@ -3332,6 +3333,12 @@
                 const up = d === 'buy', m0 = df.macd_hist[n - 1], m1 = df.macd_hist[n - 2];
                 const same = (up ? m0 > m1 : m0 < m1) && K.kjRsiDir(df, up), opp = (up ? m0 < m1 : m0 > m1) && K.kjRsiDir(df, !up), run = window._kbarRun(x.op, x.c, up);
                 const a = up ? '↑' : '↓', b = up ? '↓' : '↑', kn = up ? '紅K' : '黑K', sp = up ? '漲' : '跌', t = window._hmTW(x.ts[n - 1]);
+                if (opp && window.CONDGI_REV_NEED_15M) {   // ✅12151612 5分K 翻了還要 15分K 也翻（Ｃ-342）
+                    const q = window._resample15(x); if (!q || !q.c || q.c.length < 35) return ['hold', `期交所台指期 5分K ${t} 三項${b}，但 15分K 指標算不出來，無法證明原方向已結束`];
+                    const m = q.c.length, dq = K.kjIndicators({ Open: q.op, High: q.hi, Low: q.lo, Close: q.c }); if (!dq) return ['hold', `期交所台指期 5分K ${t} 三項${b}，但 15分K 指標算不出來，無法證明原方向已結束`];
+                    const q0 = dq.macd_hist[m - 1], q1 = dq.macd_hist[m - 2], tq = window._hmTW(q.ts[m - 1]);
+                    if (!((up ? q0 < q1 : q0 > q1) && K.kjRsiDir(dq, !up))) return ['hold', `期交所台指期 5分K ${t}：MACD柱${b}、RSI(5)${b}、RSI(10)${b}，但 15分K ${tq} 沒有同步反向（只是 5分K 短暫${up ? '回檔' : '反彈'}，原方向未結束）`];
+                    return ['opp', `期交所台指期 5分K ${t} 與 15分K ${tq}：MACD柱${b}、RSI(5)${b}、RSI(10)${b}（原方向已結束）`]; }
                 if (opp) return ['opp', `期交所台指期 5分K ${t}：MACD柱${b}、RSI(5)${b}、RSI(10)${b}（原方向已結束）`];
                 if (same && run > window.CONDGI_START_MAX_RUN) return ['late', `期交所台指期 5分K ${t}：已連續 ${run} 根${kn}（超過 ${window.CONDGI_START_MAX_RUN} 根，已不是起${sp}點）`];
                 if (same) return ['same', `期交所台指期 5分K ${t}：MACD柱${a}、RSI(5)${a}、RSI(10)${a}，連續 ${run} 根${kn}（原方向仍在進行）`];
@@ -3346,12 +3353,17 @@
                 const dm = Math.floor((now - barEndSec) / 60), bl = `${lab}${e} 收完的那一根`;
                 if (dm <= window.CONDGI_DELAY_PROOF_MIN) return `⏱【${name} 判斷用K棒】${bl}，距現在 ${dm} 分鐘（未超過 ${window.CONDGI_DELAY_PROOF_MIN} 分鐘，不算延遲）\n\n`;
                 const o = d === 'buy' ? 'buy CALL' : 'buy PUT', r = d === 'buy' ? 'buy PUT' : 'buy CALL', [st, why] = live || ['na', '期交所台指期快照取不到'];
-                const head = `⏱⚠️【${name} 實測延遲 ${dm} 分鐘】判斷用K棒：${bl}\n`;
+                const head = `⏱⚠️【${name} 實測延遲 ${dm} 分鐘】判斷用K棒：${bl}\n` + (String(barLab || '').includes('^TWII') ? '　（分鐘數＝寄信當下 − 判斷用K棒收完時間；^TWII 是 Yahoo 報價，資料本身就落後，雲端排程準時也會有這段時間差）\n' : '');   // ✅12151612 主帥 12/15 14:13 第 2 點 b
                 if (st === 'opp') return head + `💡【反向建議】原本要做 ${o}，建議改做 ${r}\n　證明：${why}\n` + (px != null ? `反向（${r}）履約價參考：\n${window._strikeHint(px, d !== 'buy')}\n` : '') + '\n';
+                if (st === 'hold') return head + `✅【照原方向 ${o}，不附反向建議】${why}\n\n`;   // ✅12151612 Ｃ-342
                 if (st === 'same') return head + `✅【照原方向 ${o}，不附反向建議】證明：${why}\n\n`;
                 if (st === 'late') return head + `🛑【建議不進場】${why}；不追、也不反向\n\n`;
                 return head + `ℹ️【不附反向建議】${why}，無法證明原方向已結束\n\n`;
             } catch (e) { return `⏱【${name}】延遲判斷失敗 → 不附反向建議\n\n`; } };
+        window._revOneSide = (body, px, d) => {   // ✅12151612 反向建議時信裡只留建議方向一段（主帥 2026/12/15 14:13 第 2 點 a：「…你是要我做多還是做空?你在耍我嗎!!!?」；Ｃ-342）
+            try { const b = String(body || ''); if (!b.includes('【反向建議】') || px == null) return b; const h = window._strikeHint(px, d === 'buy'); const i = h ? b.indexOf(h) : -1;
+                return i < 0 ? b : b.slice(0, i) + `（原訊號 ${d === 'buy' ? 'buy CALL' : 'buy PUT'} 已改反向建議，原方向履約價不列，避免兩個方向並列）` + b.slice(i + h.length);
+            } catch (e) { return String(body || ''); } };
         window._txfBarsToD = (bars, nowSec) => {
             const now = nowSec || Math.floor(Date.now() / 1000), rows = [];
             for (const b of (bars || [])) { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(b.t || ''); if (!m) continue;
@@ -3403,7 +3415,7 @@
                     const kc = `condi_cnt_${win}_${dir}_${today}`, c = +(localStorage.getItem(kc) || 0); if (!skip && c >= 2) skip = true; else if (!skip) localStorage.setItem(kc, String(c + 1)); } catch (e) {}
                 if (skip) continue;
                 const isS = dir === 'sell', ar = isS ? '↓' : '↑';
-                const _tx1 = String(src).includes('期交所'), _lv = _tx1 ? window._condgiLive(dir, { d: dd['5m'], why: '' }) : ['na', '期交所台指期快照取不到（已退回 Yahoo）']; const body = window._condgiNote('條件I', dir, h.be, (_tx1 ? '台指期 ' : '^TWII ') + h.lab, _lv, null, h.c) + `${isS ? '🔻【條件I 週選擇權：急跌做空 buy PUT】🔻' : '⭐【條件I 週選擇權：急漲做多 buy CALL】⭐'}
+                const _tx1 = String(src).includes('期交所'), _lv = _tx1 ? window._condgiLive(dir, { d: dd['5m'], why: '' }) : ['na', '期交所台指期快照取不到（已退回 Yahoo）']; let body = window._condgiNote('條件I', dir, h.be, (_tx1 ? '台指期 ' : '^TWII ') + h.lab, _lv, null, h.c) + `${isS ? '🔻【條件I 週選擇權：急跌做空 buy PUT】🔻' : '⭐【條件I 週選擇權：急漲做多 buy CALL】⭐'}
 資料：${src}
 ${isS ? '當盤最高' : '當盤最低'}：${h.ext.toFixed(0)}　${isS ? '當根最低' : '當根最高'}：${h.tg.toFixed(0)}（收盤 ${h.c.toFixed(0)}）　${isS ? '跌' : '漲'} ${h.pts.toFixed(0)} 點（門檻 ${window.CONDI_PTS}）
 觸發週期：${h.lab}　前1根→當根 MACD柱${ar}、RSI(5)${ar}、RSI(10)${ar}　★不看碰軌
@@ -3412,6 +3424,7 @@ ${isS ? '當盤最高' : '當盤最低'}：${h.ext.toFixed(0)}　${isS ? '當根
 ${window._strikeHint(h.c, !isS)}
 ⚠️【未取得即時權利金報價】以上為【距離推估】：第一順位 12～16 元；沒有就選 16～60 元最便宜一檔；全部超過 60 元不建議買（主帥 11/06 21:19 2甲）
 時間：${now}`;
+                body = window._revOneSide(body, h.c, dir);   // ✅12151612 Ｃ-342
                 if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('條件I')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: now,
                     signal_count: '條件I 1', signal_body: body, subject: window._delayRevSubj('股票PRO｜' + (isS ? '做空' : '買進') + '通知 條件I 1（' + String(now) + '）', body), message: String(body) });
             }
@@ -3449,7 +3462,7 @@ ${window._strikeHint(h.c, !isS)}
                 if (!window._tfOnce('CONDJ', isS ? 'put' : 'call')) continue;   // 每週一每方向 1 封
                 let _lv = ['na', '當根進行中']; try { _lv = window._condgiLive(h.dir, tx); } catch (e) {}
                 let _head = ''; try { _head = window._condgiNote('條件J', h.dir, h.be, '台指期 15分K', _lv, null, h.c); } catch (e) {}
-                const body = _head + `${isS ? '🔻【條件J 週一開盤 15分K做空 → buy PUT】🔻' : '⭐【條件J 週一開盤 15分K做多 → buy CALL】⭐'}
+                let body = _head + `${isS ? '🔻【條件J 週一開盤 15分K做空 → buy PUT】🔻' : '⭐【條件J 週一開盤 15分K做多 → buy CALL】⭐'}
 資料：期交所台指期快照（${tx.why}）
 觸發：15分K「${h.bar}」那根（${h.rng}；eLeader 標收完時間；進行中，不等收完）　${h.leg}
 當根：最高 ${h.hi.toFixed(0)}　最低 ${h.lo.toFixed(0)}　目前 ${h.c.toFixed(0)}｜布林 上 ${h.top.toFixed(0)}　中 ${h.mid.toFixed(0)}　下 ${h.bot.toFixed(0)}
@@ -3459,6 +3472,7 @@ ${window._strikeHint(h.c, !isS)}
 出場：同條件W
 備註：${window.CONDJ_NOTE}（${window.CONDJ_NOTE_WHY}）
 時間：${_now}`;
+                body = window._revOneSide(body, h.c, h.dir);   // ✅12151612 Ｃ-342
                 if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('條件J')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, { to_email: currentUserEmail, scan_time: _now,
                     signal_count: '條件J 1', signal_body: body, subject: window._delayRevSubj('股票PRO｜' + (isS ? '做空' : '買進') + '通知 條件J 1（' + String(_now) + '）', body), message: String(body) });
             }
@@ -3535,7 +3549,7 @@ ${_useTx ? '' : `⏱⚠️【條件W 已延遲大約 15～25 分鐘】Yahoo 報�
 台指現價：${_hit.px.toFixed(0)}
 判斷用K棒時間：${(() => { const x = _hit.bt; if (x === undefined || x === null || x === '') return '未取得'; const d = new Date(typeof x === 'number' ? (x < 1e12 ? x * 1000 : x) : x); return isNaN(d) ? String(x) : d.toLocaleString('zh-TW', { timeZone:'Asia/Taipei', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }); })()}（K棒起點；資料：${_src}；Ｃ-193）
 建議標的（價外，以小博大）：
-${window._strikeHint(_hit.px, _isCall)}
+${_useTx ? window._strikeHint(_hit.px, _isCall) : `（原訊號 ${_isCall ? 'buy CALL' : 'buy PUT'} 已改反向建議，原方向履約價不列；✅12151612 Ｃ-342）`}
 ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參考 —\n${window._strikeHint(_hit.px, !_isCall)}\n`}⚠️【未取得即時權利金報價】以上為【距離推估】：第一順位 12～16 元；沒有就選 16～60 元最便宜一檔；全部超過 60 元不建議買（主帥 11/06 21:19 2甲）
 時間：${_now}`;
                 if (window._notifyAllowed('急迫') && await window._mailBudgetClaim('條件W')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
@@ -3635,7 +3649,8 @@ ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參
                 const x = r[d], put = d === 'sell', nm = put ? '大跌' : '大漲', op = put ? 'buy PUT' : 'buy CALL';
                 if (!x.go) continue;
                 if (!window._tfOnce('CONDG', put ? 'put' : 'call')) continue;   // 每日每方向 1 封
-                let _lv = ['na', '期交所台指期快照取不到']; try { _lv = window._condgiLive(d, await window._txfStore()); } catch (e) {} const _body = window._condgiNote('條件G', d, r.barEnd, '^TWII 5分K', _lv, null, r.close) + `⭐【條件G 週選擇權${nm}延續 → ${op}】⭐\n紅框：${x.red.join('；')}\n黃框：${x.yellow.join('；')}\n台指現價：${r.close != null ? Number(r.close).toFixed(0) : '未取得'}\n出場：同條件W\n★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n建議標的（價外）：\n${r.close != null ? window._strikeHint(r.close, !put) : ''}\n時間：${_now}`;
+                let _lv = ['na', '期交所台指期快照取不到']; try { _lv = window._condgiLive(d, await window._txfStore()); } catch (e) {} let _body = window._condgiNote('條件G', d, r.barEnd, '^TWII 5分K', _lv, null, r.close) + `⭐【條件G 週選擇權${nm}延續 → ${op}】⭐\n紅框：${x.red.join('；')}\n黃框：${x.yellow.join('；')}\n台指現價：${r.close != null ? Number(r.close).toFixed(0) : '未取得'}\n出場：同條件W\n★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n建議標的（價外）：\n${r.close != null ? window._strikeHint(r.close, !put) : ''}\n時間：${_now}`;
+                _body = window._revOneSide(_body, r.close, d);   // ✅12151612 Ｃ-342
                 if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                     to_email: currentUserEmail, scan_time: _now,
                     signal_count: '條件G 1', signal_body: _body, subject: window._delayRevSubj('股票PRO｜買進通知 ' + String('條件G 1') + '（' + String(_now) + '）', _body), message: String(_body), });
