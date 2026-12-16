@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12151612'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12170110'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -6908,13 +6908,13 @@ def _condw_run_ok(df, d, label=''):
 def _rev_one_side(body, close, d, tail, hint=None):
     """✅12151612【反向建議時信裡只留一個方向】主帥 2026/12/15 14:13 第 2 點 a：「…【📋 週選擇權建議（做空（buy PUT））】【📋 週選擇權建議（做多（buy CALL））】你是要我做多還是做空?你在耍我嗎!!!?」（Ｃ-342）
     有反向段（tail 非空）→ 把原方向那整段週選擇權建議換成一行說明，信裡只剩建議方向一段；沒有反向段 → 原樣不動。判斷、方向、配額、去重不變。"""
-    if not tail:
+    if not tail and '🛑【建議不進場】' not in (body or ''):   # ✅12170110 建議不進場也只留一行（Ｃ-348）
         return body
     try:
         _h = hint if hint is not None else get_weekly_option_hint(close, d)
         if _h and _h in body:
             _o = 'buy CALL' if d == 'buy' else 'buy PUT'
-            body = body.replace(_h, f"\n\n（原訊號 {_o} 已改反向建議，原方向履約價不列，避免兩個方向並列）", 1)
+            body = body.replace(_h, (f"\n\n（原訊號 {_o} 已改反向建議，原方向履約價不列，避免兩個方向並列）" if tail else f"\n\n（建議不進場：原訊號 {_o} 的履約價不列，避免與「建議不進場」矛盾；✅12170110 Ｃ-348）"), 1)
     except Exception:
         pass
     return body
@@ -6925,6 +6925,8 @@ def _delay_rev_subject(subject, body):
     信內有「【反向建議】原本要做 buy X，建議改做 buy Y」才加；原方向字樣改成「原訊號…」，主旨與內文一致。條件W、G、I、J 共用（寄信入口統一攔截）。"""
     try:
         import re as _re
+        if '🛑【建議不進場】' in (body or '') and '建議不進場' not in subject:   # ✅12170110 主旨也寫建議不進場（Ｃ-348）
+            return '【建議不進場】' + subject
         m = _re.search(r'【反向建議】原本要做 buy (CALL|PUT)，建議改做 buy (PUT|CALL)', body or '')
         if not m or '因延遲建議改' in subject:
             return subject
@@ -7178,12 +7180,28 @@ CONDG_YELLOW_HL  = True   # True＝黃框看進行中的當根：做空＝當根
 CONDG_RED_USE_HL = True   # True＝紅框當根用最低價（大跌）／最高價（大漲）比下軌、中軌、上軌；False＝回到看當根收盤
 
 
-def _condg_red_at(df, i, n=None):
-    """紅框：以第 i 根為當根看近 n 根（df 須已含 boll_top20、boll_bot20、ma_c_20）。回傳 (大跌, 大漲)。"""
+def _condg_live_bar(df, i, mins, now):
+    """✅12170110 第 i 根是否為最新、尚未收完之當根（主帥 2026/12/17 約 01:38：「…我當初說「最高價、最低價」只針對最新的當根K棒!我什麼時候說過「不知道已經經歷多少根K棒的04:45歷史K棒」也算數!!!正確是要用「收盤價」才可以真正呈現歷史K棒的價位吧!!!」；Ｃ-347）"""
+    try:
+        from datetime import timedelta as _tdl
+        if i != len(df) - 1:
+            return False
+        t = df.index[i]
+        if getattr(t, 'tzinfo', None) is None:
+            t = pytz.timezone('Asia/Taipei').localize(t.to_pydatetime())
+        return (t + _tdl(minutes=mins)) > now
+    except Exception:
+        return False
+
+
+def _condg_red_at(df, i, n=None, live=False):
+    """紅框：以第 i 根為當根看近 n 根（df 須已含 boll_top20、boll_bot20、ma_c_20）。回傳 (大跌, 大漲)。
+    ✅12170110 live＝True（最新、尚未收完之當根）才用最高價、最低價；已收完之歷史K棒一律用收盤價（Ｃ-347）。"""
     n = n or CONDG_LOOKBACK
     w = df.iloc[max(0, i - n + 1):i + 1]
     c = float(df['Close'].iloc[i]); top = float(df['boll_top20'].iloc[i])
-    lo = float(df['Low'].iloc[i]) if CONDG_RED_USE_HL else c; hi = float(df['High'].iloc[i]) if CONDG_RED_USE_HL else c   # ✅11170652 當根用最低價／最高價（Ｃ-272）
+    _hl = CONDG_RED_USE_HL and live   # ✅12170110 歷史K棒用收盤價（Ｃ-347）
+    lo = float(df['Low'].iloc[i]) if _hl else c; hi = float(df['High'].iloc[i]) if _hl else c   # ✅11170652 當根用最低價／最高價（Ｃ-272）
     bot = float(df['boll_bot20'].iloc[i]); mid = float(df['ma_c_20'].iloc[i])
     dn = bool(((w['High'] >= w['ma_c_20']).any() and lo <= bot) or ((w['High'] >= w['boll_top20']).any() and lo <= mid))
     up = bool(((w['Low'] <= w['ma_c_20']).any() and hi >= top) or ((w['Low'] <= w['boll_bot20']).any() and hi >= mid))
@@ -7227,7 +7245,7 @@ def _condg_eval(now=None, fetch=None, calc=None):
                 if not todays:
                     continue
                 i0 = todays[0]
-                dn, up = _condg_red_at(df, i0)
+                dn, up = _condg_red_at(df, i0, live=_condg_live_bar(df, i0, mins, now))   # ✅12170110 Ｃ-347
                 ts = df.index[i0].strftime('%m/%d %H:%M')
                 if dn:
                     out['sell']['red'].append(f'紅框A {lab} 今日第1根 {ts}')
@@ -7274,7 +7292,7 @@ def _condg_eval(now=None, fetch=None, calc=None):
                 for k, t in enumerate(df.index):
                     tv = t.hour * 60 + t.minute
                     if t.date() == today and CONDG_RED_FROM <= tv < CONDG_RED_TO:
-                        dn, up = _condg_red_at(df, k)
+                        dn, up = _condg_red_at(df, k, live=_condg_live_bar(df, k, mins, now))   # ✅12170110 Ｃ-347
                         ts = t.strftime('%m/%d %H:%M')
                         if dn and not any(lab in x for x in out['sell']['red']):
                             out['sell']['red'].append(f'紅框B {lab} {ts}')

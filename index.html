@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12151612</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12170110</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -3315,6 +3315,7 @@
             } catch (e) { return true; }
         };
         window._delayRevSubj = (subj, body) => {   // ✅12050846 延遲反向建議寫進主旨（主帥 2026/11/18 23:46 第 3 點；Ｃ-295；與 Python _delay_rev_subject 同義）
+            if (String(body || '').includes('🛑【建議不進場】') && !String(subj || '').includes('建議不進場')) return '【建議不進場】' + subj;   // ✅12170110 主旨也寫建議不進場（Ｃ-348）
             try { const m = /【反向建議】原本要做 buy\s(CALL|PUT)，建議改做 buy\s(PUT|CALL)/.exec(String(body || ''));
                   if (!m || String(subj).indexOf('因延遲建議改') >= 0) return subj;
                   return `【因延遲建議改buy ${m[2].toLowerCase()}】` + String(subj).replace(/(買進|做空)通知/, '原訊號$1通知'); } catch (e) { return subj; }
@@ -3361,8 +3362,8 @@
                 return head + `ℹ️【不附反向建議】${why}，無法證明原方向已結束\n\n`;
             } catch (e) { return `⏱【${name}】延遲判斷失敗 → 不附反向建議\n\n`; } };
         window._revOneSide = (body, px, d) => {   // ✅12151612 反向建議時信裡只留建議方向一段（主帥 2026/12/15 14:13 第 2 點 a：「…你是要我做多還是做空?你在耍我嗎!!!?」；Ｃ-342）
-            try { const b = String(body || ''); if (!b.includes('【反向建議】') || px == null) return b; const h = window._strikeHint(px, d === 'buy'); const i = h ? b.indexOf(h) : -1;
-                return i < 0 ? b : b.slice(0, i) + `（原訊號 ${d === 'buy' ? 'buy CALL' : 'buy PUT'} 已改反向建議，原方向履約價不列，避免兩個方向並列）` + b.slice(i + h.length);
+            try { const b = String(body || ''); const rv = b.includes('【反向建議】'), lt = b.includes('🛑【建議不進場】'); if ((!rv && !lt) || px == null) return b; const h = window._strikeHint(px, d === 'buy'); const i = h ? b.indexOf(h) : -1;   // ✅12170110 建議不進場也只留一行（Ｃ-348）
+                return i < 0 ? b : b.slice(0, i) + (rv ? `（原訊號 ${d === 'buy' ? 'buy CALL' : 'buy PUT'} 已改反向建議，原方向履約價不列，避免兩個方向並列）` : `（建議不進場：原訊號 ${d === 'buy' ? 'buy CALL' : 'buy PUT'} 的履約價不列，避免與「建議不進場」矛盾）`) + b.slice(i + h.length);
             } catch (e) { return String(body || ''); } };
         window._txfBarsToD = (bars, nowSec) => {
             const now = nowSec || Math.floor(Date.now() / 1000), rows = [];
@@ -3572,11 +3573,11 @@ ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參
             if (p.tv >= 9 * 60 + 5 && p.tv <= 11 * 60 + 30) return 'day';
             return null;
         };
-        window._condgRedAt = (df, i, n) => {
+        window._condgRedAt = (df, i, n, live) => {   // ✅12170110 live＝true（最新未收完之當根）才用最高最低價，歷史K棒用收盤價（主帥 12/17；Ｃ-347）
             n = n || 5; const at = (a, k) => (a && a[k] != null && !isNaN(a[k])) ? a[k] : null;
             const c = at(df.Close, i), top = at(df.boll_top20, i), bot = at(df.boll_bot20, i), mid = at(df.ma_c_20, i);
             if ([c, top, bot, mid].some(v => v === null)) return { dn: false, up: false };
-            const hl = window.CONDG_RED_USE_HL !== false, lo = hl ? at(df.Low, i) : c, hi = hl ? at(df.High, i) : c; if (lo === null || hi === null) return { dn: false, up: false };   // ✅11170652 紅框當根用最低價／最高價（Ｃ-272）
+            const hl = window.CONDG_RED_USE_HL !== false && live === true, lo = hl ? at(df.Low, i) : c, hi = hl ? at(df.High, i) : c; if (lo === null || hi === null) return { dn: false, up: false };   // ✅11170652 紅框當根用最低價／最高價（Ｃ-272）
             let hMid = false, hTop = false, lMid = false, lBot = false;
             for (let k = Math.max(0, i - n + 1); k <= i; k++) {
                 const h = at(df.High, k), l = at(df.Low, k), m = at(df.ma_c_20, k), tp = at(df.boll_top20, k), bt = at(df.boll_bot20, k);
