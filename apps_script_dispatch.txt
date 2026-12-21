@@ -24,7 +24,10 @@
  *   6. 函式下拉改選 installTrigger → 執行 → 紀錄出現「已安裝每分鐘觸發」＝完成
  *   7. 驗收：左側鬧鐘圖示「觸發條件」看到 tick「每分鐘」1 筆；之後 GitHub Actions 頁籤
  *      https://github.com/shchyu61/kj-manager/actions 會出現事件為 workflow_dispatch 的準時執行
- * 【權杖到期換新】GitHub 呼叫失敗時本程式寄「⚠️【雲端準時觸發】GitHub 呼叫失敗，請換權杖」（一天最多一封，
+ * 【失敗提醒信】✅12210245（Ｃ-351；主帥 2026/12/17 09:58 第 2 點 d、12/21 02:45 第 5 點）主旨一律以「⚠️【股票PRO】【雲端準時觸發】」開頭、依 HTTP 碼分開寫：
+ *   401／403＝GitHub 拒絕，請換權杖；-1＝沒設 GITHUB_TOKEN；404＝倉庫或班次檔名不對（免換權杖）；422＝班次檔不接受觸發（免換權杖）；
+ *   -2＝網路暫時異常：下一分鐘自動補派（最多 CATCH_UP_MIN 分鐘），補派成功不寄信，補派用完仍失敗才寄「網路連續異常…免換權杖」。
+ * 【權杖到期換新】GitHub 拒絕（401／403）時本程式寄「⚠️【股票PRO】【雲端準時觸發】GitHub 拒絕…請換權杖」（一天最多一封，
  *   睡眠時段 21:30～07:30 不寄、改在 07:30 後寄）。換新：重做 A 取得新權杖 → B3 把 GITHUB_TOKEN 的值換掉即可。
  * 【停用】左側「觸發條件」刪除 tick 那一筆即停（GitHub 自己的排程照舊）。
  * Google 免費帳號限制（官方 quotas 頁）：觸發總執行時間 90 分鐘／天、URL Fetch 20,000 次／天、寄信 100 人／天、單次 6 分鐘。
@@ -454,17 +457,31 @@ function tick() {
     }
     var props = PropertiesService.getScriptProperties();
     flushPendingAlert_(props, m);
-    if (!due.length) return;
+    // ✅12210245 每班 -2 失敗次數（Ｃ-351）：補派時窗已過仍未成功才寄信；補派成功即刪除、不寄
+    var ck = 'fail_' + day, fail = JSON.parse(props.getProperty(ck) || '{}'), fch = false;
+    for (var fid in fail) {
+      var f = fail[fid];
+      if (m - f.t > CATCH_UP_MIN) {
+        alert_(props, m, day, f.c, 'HTTP ' + f.c + '：' + f.w + '（' + f.k + '）台灣 ' + f.s + '｜本班 ' + CATCH_UP_MIN + ' 分鐘內補派 ' + f.n + ' 次仍失敗');
+        delete fail[fid]; fch = true;
+      }
+    }
+    if (!due.length) { if (fch) props.setProperty(ck, JSON.stringify(fail)); return; }
     var fk = 'fired_' + day, fired = JSON.parse(props.getProperty(fk) || '[]'), changed = false;
     for (var j = 0; j < due.length; j++) {
       var id = due[j][0] + '|' + due[j][1];
       if (fired.indexOf(id) >= 0) continue;
       var kv = due[j][0].split('|');
       var code = dispatch_(kv[0], {cron: kv[1]});
-      if (code === 204) { fired.push(id); changed = true; }
-      else alert_(props, m, day, 'HTTP ' + code + '：' + kv[0] + '（' + kv[1] + '）台灣 ' + due[j][1]);
+      if (code === 204) { fired.push(id); changed = true; if (fail[id]) { delete fail[id]; fch = true; } }   // ✅12210245 補派成功：不寄信
+      else if (code === -2) {   // ✅12210245 網路暫時異常：先記次數，下一分鐘自動補派
+        var s0 = due[j][1];
+        fail[id] = {n: (fail[id] ? fail[id].n : 0) + 1, c: code, w: kv[0], k: kv[1], s: s0, t: (+s0.substr(2, 2)) * 60 + (+s0.substr(5, 2))}; fch = true;
+      }
+      else alert_(props, m, day, code, 'HTTP ' + code + '：' + kv[0] + '（' + kv[1] + '）台灣 ' + due[j][1]);   // 權杖、倉庫、檔名問題：補派也不會好，立即寄
     }
     if (changed) { props.setProperty(fk, JSON.stringify(fired)); cleanup_(props, fk); }
+    if (fch) props.setProperty(ck, JSON.stringify(fail));
   } finally {
     lock.releaseLock();
   }
@@ -487,27 +504,46 @@ function dispatch_(wf, inputs) {
 
 function inQuiet_(m) { return m >= QUIET_START || m < QUIET_END; }
 
-function alert_(props, m, day, msg) {
+function subj_(code) {   // ✅12210245 主旨標【股票PRO】、依 HTTP 碼分開寫（Ｃ-351）
+  var h = '⚠️【股票PRO】【雲端準時觸發】';
+  if (code === 401 || code === 403) return h + 'GitHub 拒絕（HTTP ' + code + '），請換權杖';
+  if (code === -1) return h + '沒設 GITHUB_TOKEN，請貼上權杖';
+  if (code === -2) return h + '網路連續異常、補派用完仍失敗（免換權杖）';
+  if (code === 404) return h + '倉庫或班次檔名不對（HTTP 404，免換權杖）';
+  if (code === 422) return h + '班次檔不接受觸發（HTTP 422，免換權杖）';
+  return h + 'GitHub 呼叫失敗（HTTP ' + code + '）';
+}
+
+function alert_(props, m, day, code, msg) {
   if (props.getProperty('alert_day') === day) return;
   props.setProperty('alert_day', day);
-  var txt = '時間：' + Utilities.formatDate(now_(), TZ, 'yyyy/MM/dd HH:mm') + '\n' + msg +
-    '\n\n常見原因：-1＝沒設 GITHUB_TOKEN；401／403＝權杖到期、被撤銷或權限不足；404＝倉庫或 yml 檔名不對；-2＝網路暫時異常。' +
-    '\n處理：依本程式開頭【權杖到期換新】換一把新權杖，貼到「專案設定 → 指令碼屬性 → GITHUB_TOKEN」。';
-  if (inQuiet_(m)) props.setProperty('alert_pending', txt); else sendAlert_(txt);
+  var how = (code === 401 || code === 403 || code === -1)
+    ? '處理：依本程式開頭【權杖到期換新】換一把新權杖，貼到「專案設定 → 指令碼屬性 → GITHUB_TOKEN」。'
+    : (code === -2 ? '處理：不用換權杖。Google 連 GitHub 的網路連續 ' + CATCH_UP_MIN + ' 分鐘以上不通；GitHub 自己的排程（備援）照舊會跑。'
+                   : '處理：不用換權杖。請把本信轉給股票PRO版 AI 檢查班次表 SLOTS 的 yml 檔名。');
+  var txt = '時間：' + Utilities.formatDate(now_(), TZ, 'yyyy/MM/dd HH:mm') + '\n' + msg + '\n\n' + how +
+    '\n（HTTP 碼說明：-1＝沒設 GITHUB_TOKEN；401／403＝權杖到期、被撤銷或權限不足；404＝倉庫或 yml 檔名不對；422＝班次檔不接受觸發；-2＝網路暫時異常，補派成功不寄信。）';
+  var sj = subj_(code);
+  if (inQuiet_(m)) props.setProperty('alert_pending', JSON.stringify({s: sj, t: txt})); else sendAlert_(sj, txt);
 }
 
 function flushPendingAlert_(props, m) {
   var t = props.getProperty('alert_pending');
-  if (t && !inQuiet_(m)) { props.deleteProperty('alert_pending'); sendAlert_(t); }
+  if (t && !inQuiet_(m)) {
+    props.deleteProperty('alert_pending');
+    var o; try { o = JSON.parse(t); } catch (e) { o = null; }
+    if (o && o.s) sendAlert_(o.s, o.t); else sendAlert_('⚠️【股票PRO】【雲端準時觸發】GitHub 呼叫失敗', t);   // 舊版存的待寄信（純文字）
+  }
 }
 
-function sendAlert_(txt) {
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '⚠️【雲端準時觸發】GitHub 呼叫失敗，請換權杖', txt);
+function sendAlert_(sj, txt) {
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), sj, txt);
 }
 
 function cleanup_(props, keep) {
   var ks = props.getKeys();
-  for (var i = 0; i < ks.length; i++) if (ks[i].indexOf('fired_') === 0 && ks[i] !== keep) props.deleteProperty(ks[i]);
+  var fk = 'fail_' + keep.substr(6);   // ✅12210245 fail_ 也只留當天
+  for (var i = 0; i < ks.length; i++) if ((ks[i].indexOf('fired_') === 0 && ks[i] !== keep) || (ks[i].indexOf('fail_') === 0 && ks[i] !== fk)) props.deleteProperty(ks[i]);
 }
 
 function countSlots_() {

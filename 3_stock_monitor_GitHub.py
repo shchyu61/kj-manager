@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12170110'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12210245'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -8707,7 +8707,7 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
 #   ・✅12080343 月K、週K 兩個週期各自判斷，任一週期碰到就列入寄信（or，不是 and；主帥 2026/12/08 01:43：「你應該知道我要的是【月K】 or 【週K】。」；Ｃ-308）
 #   ・安聯月配息基金：只判斷一條線，不是三支 ETF 各自判斷（非 and、非 or；主帥 12/08 01:48 問；Ｃ-308）；✅12080343 這條線先用實際淨值、抓不到才用代理線（fund_frame，與進出場策略看同一條；Ｃ-311）
 #   ・碰軌＝第三章碰軌門檻（_gate_lower／_gate_upper，百分比制與通道制取較嚴者），與條件A～W「近5根碰軌」同一定義
-#   ・做多標的：任一根碰下軌 → 提醒下軌位階
+#   ・做多標的：任一根碰下軌 → 提醒下軌位階；✅12210245 還要當根 OSC、RSI5、RSI10 三個都已開始 V轉才提醒（專門做空標的上軌鏡像為 A轉；Ｃ-350）
 #   ・專門做空標的（WATCH_SHORT_LIST、HOLDINGS_SHORT，例：EURUSD=X）：任一根碰上軌 → 提醒上軌位階、下軌不提醒
 #     （主帥 17:19：「專門做空的【EURUSD=X】改成上軌通知,下軌不要通知。」）
 #   只提醒位階、不是進出場通知；與持股健檢、休市提醒同屬排程提醒，不佔夜間通知信額度；一週一封（Firebase 佔位，雲端與筆電誰先誰寄）
@@ -8718,8 +8718,11 @@ BAND_REMIND_GROUPS = [
     ('虛擬幣', [('BTC-USD', '比特幣'), ('ETH-USD', '以太幣'), ('DOGE-USD', '狗狗幣')]),
     ('外匯', [('EURUSD=X', '歐元/美元'), ('USDTWD=X', '美元/台幣'), ('JPY=X', '美元/日圓'), ('GBPJPY=X', '英鎊/日圓'), ('USDCHF=X', '美元/瑞郎')]),
     ('基金', [('FUND_PROXY', '安聯月配息基金（實際淨值；抓不到用代理線）')]),
+    ('台股', [('^TWII', '台股加權指數（大盤）')]),   # ✅12210245 主帥 12/21 第 3 點 b「台指期貨(全時段)或台股大盤(由AI評估建議)」：台指期全時段沒有可用的月K、週K 長期資料（期交所快照只存 1200 根 5分K），AI 評估採大盤（Ｃ-350）
+    ('美股', [('^DJI', '道瓊工業指數')]),   # ✅12210245 主帥 12/21 第 3 點 b「美股道瓊」（Ｃ-350）
 ]
-_BAND_SHORT_NAME = {'JPY=X': 'USDJPY', 'FUND_PROXY': '安聯基金'}
+BAND_REMIND_NEED_TURN = True   # ✅12210245 位階提醒要等 V轉（下軌）／A轉（專門做空標的上軌鏡像）；主帥 2026/12/21 02:45 第 3 點 c：「無論是原本的投資種類,或b點新增的【台指期貨(全時段)或台股大盤(由AI評估建議)】和【美股道瓊】,嚴禁「月K or 週K」觸碰到下軌就通知!正確是要【等V轉】(也就是三竹軟體的「月K or 週K」的macd的【OSC】和rsi的【rsi5】【rsi10】,這3個已開始V轉)」；False＝回到只看碰軌（回滾開關；Ｃ-350）
+_BAND_SHORT_NAME = {'JPY=X': 'USDJPY', 'FUND_PROXY': '安聯基金', '^TWII': '台股大盤', '^DJI': '道瓊'}   # ✅12210245 加台股大盤、道瓊
 
 def _band_fmt(v):
     v = float(v)
@@ -8742,6 +8745,19 @@ def _band_touch(df, side, n=BAND_REMIND_BARS):
         if (float(p) <= g) if side == 'low' else (float(p) >= g):
             hits.append('%s（%s %s／%s %s）' % (str(idx)[:10], '最低' if side == 'low' else '最高', _band_fmt(p), '下軌' if side == 'low' else '上軌', _band_fmt(bb if side == 'low' else bt)))
     return hits
+
+def _band_turn(df, side):
+    """✅12210245 位階提醒要等轉折：當根（最新一根）OSC（MACD 柱）、RSI(5)、RSI(10) 三個都比前一根往上＝已開始 V轉（下軌）；
+    專門做空標的看上軌，三個都往下＝已開始 A轉（鏡像）。回傳 (是否成立, 說明)。主帥 2026/12/21 02:45 第 3 點 c：「無論是原本的投資種類,或b點新增的【台指期貨(全時段)或台股大盤(由AI評估建議)】和【美股道瓊】,嚴禁「月K or 週K」觸碰到下軌就通知!正確是要【等V轉】(也就是三竹軟體的「月K or 週K」的macd的【OSC】和rsi的【rsi5】【rsi10】,這3個已開始V轉)」（Ｃ-350）"""
+    try:
+        d = calc_indicators(df.copy()) if df is not None else None
+        if d is None or len(d) < 3:
+            return False, ''
+        up = (side == 'low'); o1, o0 = float(d['macd_hist'].iloc[-2]), float(d['macd_hist'].iloc[-1])
+        ok = bool(((o0 > o1) if up else (o0 < o1)) and _rsi_dir_ok(d, up)); a = '↑' if up else '↓'
+        return ok, '%s：%s 那根 OSC%s、RSI5%s、RSI10%s（已開始%s）' % ('V轉' if up else 'A轉', str(d.index[-1])[:10], a, a, a, 'V轉' if up else 'A轉')
+    except Exception:
+        return False, ''
 
 def _band_df(sym, period, interval):
     if sym == 'FUND_PROXY':   # ✅12080343 先用實際淨值（甲），抓不到用選定代理線（乙）（Ｃ-311）
@@ -8770,7 +8786,7 @@ def _band_compose(now, rows, miss, short):
     subject = '｜'.join(x for x in (_part('low', '只提醒是下軌位階,非進出場通知'), _part('high', '只提醒是上軌位階,非進出場通知')) if x)
     IN = '　　　'
     body = ['【1】週日位階提醒（%s 台灣時間）' % now.strftime('%Y/%m/%d %H:%M'), '',
-            IN + '【1-1】規則：月K 或 週K 近 %d 根（含當根），兩個週期各自判斷、任一週期碰到就提醒（不必兩個都碰）；安聯月配息基金先看實際淨值、抓不到才看代理線（依據見下方）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(short)) or '無'), '',
+            IN + '【1-1】規則：月K 或 週K 近 %d 根（含當根），兩個週期各自判斷、任一週期碰到、且當根 OSC、RSI5、RSI10 三個都已開始 V轉（專門做空標的上軌為 A轉）就提醒（不必兩個週期都成立；✅12210245 Ｃ-350）；安聯月配息基金先看實際淨值、抓不到才看代理線（依據見下方）；碰軌依策略說明第三章碰軌門檻（布林 20,2；與條件A～W「近5根碰軌」同一定義）；做多標的看碰下軌；專門做空標的（%s）看碰上軌、下軌不提醒。' % (BAND_REMIND_BARS, '、'.join(sorted(short)) or '無'), '',
             IN + '【1-2】安聯基金依據：月K＝%s；週K＝%s' % (_FUND_CACHE.get('band_src_1mo', '—'), _FUND_CACHE.get('band_src_1wk', '—')), '',
             IN + '【1-3】本信只提醒位階，不是進出場訊號；進出場仍以各條件通知信為準。']
     n = 2
@@ -8783,7 +8799,7 @@ def _band_compose(now, rows, miss, short):
                 n += 1
             for j, (sym, nm, ps) in enumerate(its, 1):
                 body += (['', '', ''] if (ci and j == 1) else ['']) + [IN + '【%d-%d】' % (n, j)]
-                body += ['　・[%s] %s %s %s%s：%s' % (grp, _sn(sym), nm, lbl, BAND_PERIOD_ICON.get(lbl, ''), '；'.join(h[-BAND_KEEP_LAST:])) for lbl, h in ps]
+                body += ['　・[%s] %s %s %s%s：%s' % (grp, _sn(sym), nm, lbl, BAND_PERIOD_ICON.get(lbl, ''), '；'.join([x for x in h if not x.startswith(('V轉：', 'A轉：'))][-BAND_KEEP_LAST:] + [x for x in h if x.startswith(('V轉：', 'A轉：'))])) for lbl, h in ps]   # ✅12210245 碰軌最新兩期＋轉折說明
         n += 1
     if miss:
         body += ['', '', '', '【%d】資料不足或下載失敗（本週未判斷）：%s' % (n, '、'.join(miss))]
@@ -8800,16 +8816,24 @@ def _weekly_band_reminder(now=None):
             side = 'high' if sym in _short else 'low'
             # ✅12080343 月K 或 週K：兩個週期各自判斷，任一個碰到就列入（or，不是 and；Ｃ-308）
             for lbl, per, itv in (('月K', '5y', '1mo'), ('週K', '2y', '1wk')):
+                _bdf = None
                 try:
-                    h = _band_touch(_band_df(sym, per, itv), side)
+                    _bdf = _band_df(sym, per, itv); h = _band_touch(_bdf, side)
                 except Exception as _e:
                     print('  ⚠️ 週日位階提醒 %s %s 下載或計算異常：%s' % (sym, lbl, str(_e)[:60])); h = None
                 if h is None:
                     miss.append('%s %s' % (nm, lbl)); continue
+                if h and BAND_REMIND_NEED_TURN:   # ✅12210245 碰軌還要等轉折（Ｃ-350）
+                    _tok, _twhy = _band_turn(_bdf, side)
+                    if not _tok:
+                        print('  📊 週日位階提醒 %s %s：碰%s但當根 OSC、RSI5、RSI10 尚未全部%s → 不列入（Ｃ-350）' % (nm, lbl, '下軌' if side == 'low' else '上軌', '往上（V轉）' if side == 'low' else '往下（A轉）'))
+                        h = []
+                    else:
+                        h = h + [_twhy]
                 if h:
                     rows[side].append((grp, sym, nm, lbl, h))
     if not rows['low'] and not rows['high']:
-        print('📊 週日位階提醒：月K、週K 近 %d 根皆未觸碰（月K 或 週K 任一碰到才寄；做多看下軌、專門做空看上軌）→ 不寄信%s' % (BAND_REMIND_BARS, ('；資料不足：' + '、'.join(miss)) if miss else ''))
+        print('📊 週日位階提醒：月K、週K 近 %d 根皆未觸碰（月K 或 週K 任一碰到且已 V轉／A轉才寄；做多看下軌、專門做空看上軌）→ 不寄信%s' % (BAND_REMIND_BARS, ('；資料不足：' + '、'.join(miss)) if miss else ''))
         return 0
     _day = now.strftime('%Y-%m-%d')
     if _claim_alert_firebase('band_remind_%s' % _day, _day) is False:
