@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12210245'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12240205'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -746,7 +746,7 @@ def _taifex_index_snapshot(mt='0'):
         if _r.status_code != 200:
             return None
         _ql = ((_r.json() or {}).get('RtData') or {}).get('QuoteList') or []
-        _spot = _fut = _ftime = None
+        _spot = _fut = _ftime = _spref = None   # ✅12240205 _spref＝臺指現貨參考價（昨收備援）
         _fhigh = _flow = _fopen = _fvol = None      # ✅08242251 甲案新增
         def _f2(_v):
             try:
@@ -765,7 +765,7 @@ def _taifex_index_snapshot(mt='0'):
             if _px <= 0:
                 continue
             if '現貨' in _nm and _spot is None:
-                _spot = _px
+                _spot = _px; _spref = _f2(_q.get('CRefPrice'))
             elif '期' in _nm and _fut is None:      # 清單首檔期貨＝近月
                 _fut = _px
                 _ftime = str(_q.get('CTime', ''))
@@ -781,7 +781,7 @@ def _taifex_index_snapshot(mt='0'):
                     _fvol = None
         if _fut is None:
             return None
-        return {'spot': _spot, 'fut': _fut, 'time': _ftime,
+        return {'spot': _spot, 'spot_ref': _spref, 'fut': _fut, 'time': _ftime,
                 'basis': (None if _spot is None else _fut - _spot),
                 'd_high': _fhigh, 'd_low': _flow, 'd_open': _fopen, 'd_vol': _fvol, 'mt': str(mt)}
     except Exception:
@@ -1833,6 +1833,54 @@ def _intraday_turn_ok(dir_):
     return _ok, f"{_src}：MACD柱 {_m1:.2f}→{_m0:.2f}、RSI(5)(10) {'同方向' if _r else '已轉向'}"
 
 
+def _tw_prev_trading_day(d):
+    """✅12240205 d 之前最近的一個台股交易日（跳過週末與 TW_MARKET_HOLIDAYS）；回傳 YYYY-MM-DD。"""
+    from datetime import timedelta as _td
+    _p = d - _td(days=1)
+    while _p.weekday() > 4 or _p.strftime('%Y-%m-%d') in TW_MARKET_HOLIDAYS:
+        _p -= _td(days=1)
+    return _p.strftime('%Y-%m-%d')
+
+
+def _twii_prev_close(daily, now, loader5=None, snap=None):
+    """✅12240205（Ｃ-362）加權指數昨收，回傳 (點數, 來源)。日期必須是前一個交易日：
+    ①Yahoo 日K 那一天 ②Yahoo 5分K 那一天 13:20 以後最後一根 ③期交所臺指現貨參考價 ④都沒有 → (None, 原因)，呼叫端不判斷。"""
+    _day = _tw_prev_trading_day(now.date()); _lab = _day[5:].replace('-', '/')
+    try:
+        for _i in range(len(daily) - 1, -1, -1):
+            if str(daily.index[_i])[:10] == _day:
+                _v = _safe_float(daily['Close'].iloc[_i])
+                if _v and _v > 0:
+                    return _v, f'{_lab} 日K收盤'
+                break
+    except Exception:
+        pass
+    try:
+        if loader5 is None:
+            import yfinance as _yf
+            _f = _normalize_df(_yf.download('^TWII', period='5d', interval='5m', progress=False))
+        else:
+            _f = loader5()
+        _ix = pd.DatetimeIndex(_f.index)
+        if _ix.tz is None:
+            _ix = _ix.tz_localize('UTC' if _ix.hour.max() <= 6 else 'Asia/Taipei')
+        _ix = _ix.tz_convert('Asia/Taipei')
+        _hit = [_j for _j, _t in enumerate(_ix) if _t.strftime('%Y-%m-%d') == _day and _t.strftime('%H:%M') >= '13:20']
+        if _hit:
+            _v = _safe_float(_f['Close'].iloc[_hit[-1]])
+            if _v and _v > 0:
+                return _v, f'{_lab} 5分K最後一根'
+    except Exception:
+        pass
+    try:
+        _v = ((_taifex_index_snapshot() if snap is None else snap()) or {}).get('spot_ref')
+        if _v and float(_v) > 0:
+            return float(_v), '期交所參考價'
+    except Exception:
+        pass
+    return None, f'{_lab} 查無收盤'
+
+
 def check_tw_intraday_extreme():
     """✅08092108【🆕E】台股白天大盤極端異動【盤中即時】偵測。
     原本只有收盤後的日K版本（check_tw_daytime_extreme），主帥收到通知時
@@ -1854,18 +1902,15 @@ def check_tw_intraday_extreme():
 
         # ── 取昨收（加權指數日K）──
         import yfinance as _yf
-        _d = _normalize_df(_yf.download('^TWII', period='7d', interval='1d', progress=False))
-        if _d is None or len(_d) < 2:
-            return
-        # 盤中時 yfinance 的日K最後一根是「今天的未完成棒」，昨收要取前一根。
-        _prev = None
+        # ✅12240205（Ｃ-362）昨收的日期一定要是前一個交易日。舊寫法直接拿日K的最後一根或倒數第二根，Yahoo 少給一天就會拿到前天：
+        #   12/23 拿到 12/21 的 39521（12/22 實際收 38667），大盤漲跌多算了 853 點
         try:
-            _last_day = str(_d.index[-1])[:10]
-            _prev = _safe_float(_d['Close'].iloc[-2] if _last_day == _today_str
-                                else _d['Close'].iloc[-1])
+            _d = _normalize_df(_yf.download('^TWII', period='7d', interval='1d', progress=False))
         except Exception:
-            _prev = _safe_float(_d['Close'].iloc[-2])
+            _d = None
+        _prev, _psrc = _twii_prev_close(_d, _n)
         if not _prev or _prev <= 0:
+            print(f'  ⚠️ 台股盤中大盤：拿不到前一個交易日的收盤（{_psrc}），本輪不判斷')
             return
 
         # ── 取現價：①期交所MIS臺指現貨（首選）②^TWII 5分K（備援）──
@@ -1887,7 +1932,7 @@ def check_tw_intraday_extreme():
         _pct = _pts / _prev * 100
         _feat('intraday', f'{_pts:+.0f}點 {_pct:+.2f}%（來源：{_src}）')
         print(f"  📊 台股盤中大盤：{_cur:.0f}（昨收{_prev:.0f}，{_pts:+.0f}點 {_pct:+.2f}%）"
-              f"　來源：{_src}")
+              f"　來源：{_src}；昨收來源：{_psrc}")
         if abs(_pts) < TW_EXTREME_PTS:
             return
 
@@ -1921,7 +1966,7 @@ def check_tw_intraday_extreme():
         _body = '\n'.join([
             f'⚠️ 台股大盤【盤中即時】極端異動（台灣時間 {_n.strftime("%H:%M")}）',
             '=' * 35,
-            f'現在加權指數：{_cur:.0f}（昨收 {_prev:.0f}）',
+            f'現在加權指數：{_cur:.0f}（昨收 {_prev:.0f}，{_psrc}）',
             f'漲跌幅：{_arr}{int(abs(_pts)):,}點（{_pct:+.2f}%）',
             f'報價來源：{_src}',
             f'搭配條件：{_with}（今天同方向已觸發）' if _with else '搭配條件：未設定',
@@ -7180,6 +7225,51 @@ CONDG_YELLOW_HL  = True   # True＝黃框看進行中的當根：做空＝當根
 CONDG_RED_USE_HL = True   # True＝紅框當根用最低價（大跌）／最高價（大漲）比下軌、中軌、上軌；False＝回到看當根收盤
 
 
+CONDG_NOW_CHECK = True   # ✅12240205 條件G 寄信前用期交所台指期即時快照再看一次「現在」；主帥 2026/12/24 00:25 第 5、6 點：截圖檔名「12231020_條件G在1020建議我buycall是錯誤的_當時macd雖然紅色上箭頭_但是rsi的2個都是綠色下箭頭」、「錯誤的條件G。10:20收到gmail通知信。」（Ｃ-358；False＝不檢查，回滾開關）
+CONDG_NOW_RECONFIRM = True   # ✅12240205 同一天同方向曾被擋下＝訊號失效過，之後要台指期 5分K 的 MACD柱、RSI(5)、RSI(10) 三個都同向才寄（False＝只看有沒有被反向穿越）
+
+
+def _condg_now_gate(d, bar_start, dm=0, now=None, loader=None, recheck=False):
+    """✅12240205 條件G 寄信前再看一次「現在」：^TWII 是 Yahoo 報價、落後約 15～20 分，訊號K棒成立不代表寄信當下還成立。回傳 (可不可以寄, 說明)。
+    先不寄（不佔今日額度，下一輪重新判斷）：①台指期現價已反向穿越訊號那根K棒（做多＝跌破那根最低、做空＝漲過那根最高）
+    ②同一天同方向已被擋過一次（recheck）：台指期 5分K 的 MACD柱、RSI(5)、RSI(10) 沒有三個都同向（原方向已結束者也一樣：失效過就不再寄反向建議） ③原方向已結束、但延遲未超過 CONDGI_DELAY_PROOF_MIN（超過者照舊寄反向建議，Ｃ-268、Ｃ-342）。
+    快照取不到或不夠新＝無法確認，照舊寄並寫明。做多、做空同一規則（鏡像）。實例：12/23 10:20 buy CALL，訊號K棒 10:00 那根台指期低 37964，寄信時已 37746（Ｃ-358）"""
+    try:
+        now = now or datetime.now(pytz.timezone('Asia/Taipei')); _up = (d == 'buy')
+        _df, _why = (loader or _txf_store_df)()
+        _ld = lambda: (_df, _why)
+        _st, _sw = _condgi_live_state(d, now, loader=_ld)
+        if _st == 'na' or _df is None:
+            return True, f'{_sw}，無法即時確認'
+        if recheck and _st != 'same':
+            return False, f'今天這個方向的訊號已失效過一次，要三項都同向才寄；現在 {_sw}'
+        if _st == 'opp':
+            return (dm > CONDGI_DELAY_PROOF_MIN), _sw
+        _c = float(_df['Close'].iloc[-1]); _ts = _cw_bar_ts(_df)[-5:]
+        _k = [i for i, t in enumerate(_df.index) if t == bar_start]
+        if _k:
+            _lo, _hi = float(_df['Low'].iloc[_k[-1]]), float(_df['High'].iloc[_k[-1]]); _sb = bar_start.strftime('%H:%M')
+            if (_c < _lo) if _up else (_c > _hi):
+                return False, f"台指期現在 {_c:.0f}，已{'跌破' if _up else '漲過'}訊號那根（{_sb}）的最{'低 %.0f' % _lo if _up else '高 %.0f' % _hi}"
+        return True, f'期交所台指期 5分K {_ts}：現價 {_c:.0f}，未反向穿越訊號那根K棒'
+    except Exception as _e:
+        return True, f'即時確認失敗（{str(_e)[:30]}）'
+
+
+def _condg_marked(key, today_str):
+    """唯讀：Firestore notified_log 今日有沒有這個記號（條件G 失效記號用；筆電與雲端共用）；讀不到回 False。"""
+    try:
+        import requests as _rq, json as _js
+        _u = (f"https://firestore.googleapis.com/v1/projects/{FIREBASE_PROJECT_ID}"
+              f"/databases/(default)/documents/artifacts/{FIREBASE_PROJECT_ID}/public/notified_log")
+        _r = _rq.get(_u, timeout=10)
+        if _r.status_code != 200:
+            return f'{today_str}|{key}' in _CONDW_LOCAL_CLAIMS
+        return key in _js.loads(((_r.json() or {}).get('fields') or {}).get('data', {}).get('stringValue', '') or '{}').get(today_str, [])
+    except Exception:
+        return False
+
+
 def _condg_live_bar(df, i, mins, now):
     """✅12170110 第 i 根是否為最新、尚未收完之當根（主帥 2026/12/17 約 01:38：「…我當初說「最高價、最低價」只針對最新的當根K棒!我什麼時候說過「不知道已經經歷多少根K棒的04:45歷史K棒」也算數!!!正確是要用「收盤價」才可以真正呈現歷史K棒的價位吧!!!」；Ｃ-347）"""
     try:
@@ -7337,6 +7427,15 @@ def scan_condition_g():
         print(f"  ℹ️ 條件G {_nm}：紅框={'✓' if x['red_ok'] else '✗'}（{'；'.join(x['red']) or '無'}）  黃框={'✓' if x['yellow_ok'] else '✗'}")
         if not x['go']:
             continue
+        _nwhy = ''   # ✅12240205 寄信前再看現在（Ｃ-358）；在佔位之前判斷，擋下就不佔今日額度
+        if CONDG_NOW_CHECK and r.get('bar_end') is not None:
+            from datetime import timedelta as _tdg
+            _xk = f'condGx_{today}_{d}'; _rck = CONDG_NOW_RECONFIRM and _condg_marked(_xk, today)
+            _nok, _nwhy = _condg_now_gate(d, r['bar_end'] - _tdg(minutes=5), int(max(0, (now - r['bar_end']).total_seconds()) // 60), now, recheck=_rck)
+            if not _nok:
+                if CONDG_NOW_RECONFIRM and not _rck and _claim_alert_firebase(_xk, today) is None: _CONDW_LOCAL_CLAIMS.add(f'{today}|{_xk}')   # 記下今天這個方向失效過
+                print(f"  ⏸️ 條件G {_nm} {_op}：{_nwhy} → 這一輪不寄、不佔今日額度，下一輪重新判斷（Ｃ-358）")
+                continue
         key = f'condG_{today}_{d}'
         _claim = _claim_alert_firebase(key, today)
         if _claim is None:   # Firebase 不可用：同程序本地後援（比照條件W 甲-4）
@@ -7362,7 +7461,7 @@ def scan_condition_g():
                  f"★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n"
                  f"（✅11021443 條件G；主帥 2026/11/02 14:20 第 3、4 點、14:43 選案「1甲、2AB、3第1～2根、4同W」）" + _hint)
         if r.get('close'):   # ✅11170652 寫出判斷用K棒與實測延遲；反向建議須期交所即時K棒證明（Ｃ-268；取代 11101301 固定句）
-            _gh, _gt = _condgi_delay_note('條件G', r['close'], d, bar_end=r.get('bar_end'), bar_lab='^TWII 5分K', now=now); _body = _gh + _rev_one_side(_body, r['close'], d, _gt, _hint) + _gt
+            _gh, _gt = _condgi_delay_note('條件G', r['close'], d, bar_end=r.get('bar_end'), bar_lab='^TWII 5分K', now=now); _gh += (f"✅【寄信前即時確認】{_nwhy}\n\n" if (_nwhy and '實測延遲' not in _gh) else ''); _body = _gh + _rev_one_side(_body, r['close'], d, _gt, _hint) + _gt   # ✅12240205 Ｃ-358
         _ok = send_gmail(_subj, _body, urgent=True)
         if _ok: _cond_fired_mark(d, '條件G')   # ✅11170436
         print(f"  {'✅' if _ok else '❌'} 條件G {_nm}{' ' + _op}{'已發送' if _ok else '發送失敗'}")

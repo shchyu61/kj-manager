@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12170110</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12240205</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -3345,6 +3345,16 @@
                 if (same) return ['same', `期交所台指期 5分K ${t}：MACD柱${a}、RSI(5)${a}、RSI(10)${a}，連續 ${run} 根${kn}（原方向仍在進行）`];
                 return ['mixed', `期交所台指期 5分K ${t}：MACD柱與 RSI 方向不一致`];
             } catch (e) { return ['na', '期交所台指期快照判斷失敗']; } };
+        window.CONDG_NOW_CHECK = true; window.CONDG_NOW_RECONFIRM = true;   // ✅12240205 條件G 寄信前用期交所台指期即時快照再看一次「現在」（主帥 2026/12/24 00:25 第 5、6 點；Ｃ-358；false＝回滾）
+        window._condgNowGate = (d, barStartSec, dm, tx, nowSec, recheck) => {   // 與本機、雲端 _condg_now_gate 逐條對應；回 [可不可以寄, 說明]
+            try { const up = d === 'buy', [st, sw] = window._condgiLive(d, tx, nowSec), x = tx && tx.d;
+                if (st === 'na' || !x) return [true, `${sw}，無法即時確認`];
+                if (recheck && st !== 'same') return [false, `今天這個方向的訊號已失效過一次，要三項都同向才寄；現在 ${sw}`];
+                if (st === 'opp') return [dm > window.CONDGI_DELAY_PROOF_MIN, sw];
+                const n = x.c.length, c = x.c[n - 1], t = window._hmTW(x.ts[n - 1]), k = x.ts.lastIndexOf(barStartSec);
+                if (k >= 0 && (up ? c < x.lo[k] : c > x.hi[k])) return [false, `台指期現在 ${c.toFixed(0)}，已${up ? '跌破' : '漲過'}訊號那根（${window._hmTW(barStartSec)}）的最${up ? '低 ' + x.lo[k].toFixed(0) : '高 ' + x.hi[k].toFixed(0)}`];
+                return [true, `期交所台指期 5分K ${t}：現價 ${c.toFixed(0)}，未反向穿越訊號那根K棒`];
+            } catch (e) { return [true, '即時確認失敗']; } };
         window._condgiNote = (name, d, barEndSec, barLab, live, nowSec, px) => {
             if (!window.CONDGI_DELAY_NOTE) return '';
             try { const now = nowSec || Math.floor(Date.now() / 1000);
@@ -3649,8 +3659,10 @@ ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參
             for (const d of ['sell', 'buy']) {
                 const x = r[d], put = d === 'sell', nm = put ? '大跌' : '大漲', op = put ? 'buy PUT' : 'buy CALL';
                 if (!x.go) continue;
+                let _nw = '';   // ✅12240205 在佔用今日額度之前先看現在（Ｃ-358）
+                if (window.CONDG_NOW_CHECK && r.barEnd != null) { let _tx = null; try { _tx = await window._txfStore(); } catch (e) {} const _ns = Math.floor(Date.now() / 1000), _xk = 'condgx_' + d + '_' + new Date().toLocaleDateString('sv-SE'); let _rc = false; try { _rc = window.CONDG_NOW_RECONFIRM && !!localStorage.getItem(_xk); } catch (e) {} const _g = window._condgNowGate(d, r.barEnd - 300, Math.floor(Math.max(0, _ns - r.barEnd) / 60), _tx, _ns, _rc); _nw = _g[1]; if (!_g[0]) { try { localStorage.setItem(_xk, '1'); } catch (e) {} console.log(`條件G ${nm} ${op}：${_nw} → 這一輪不寄、不佔今日額度`); continue; } }
                 if (!window._tfOnce('CONDG', put ? 'put' : 'call')) continue;   // 每日每方向 1 封
-                let _lv = ['na', '期交所台指期快照取不到']; try { _lv = window._condgiLive(d, await window._txfStore()); } catch (e) {} let _body = window._condgiNote('條件G', d, r.barEnd, '^TWII 5分K', _lv, null, r.close) + `⭐【條件G 週選擇權${nm}延續 → ${op}】⭐\n紅框：${x.red.join('；')}\n黃框：${x.yellow.join('；')}\n台指現價：${r.close != null ? Number(r.close).toFixed(0) : '未取得'}\n出場：同條件W\n★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n建議標的（價外）：\n${r.close != null ? window._strikeHint(r.close, !put) : ''}\n時間：${_now}`;
+                let _lv = ['na', '期交所台指期快照取不到']; try { _lv = window._condgiLive(d, await window._txfStore()); } catch (e) {} let _nh = window._condgiNote('條件G', d, r.barEnd, '^TWII 5分K', _lv, null, r.close); if (_nw && !_nh.includes('實測延遲')) _nh += `✅【寄信前即時確認】${_nw}\n\n`; let _body = _nh + `⭐【條件G 週選擇權${nm}延續 → ${op}】⭐\n紅框：${x.red.join('；')}\n黃框：${x.yellow.join('；')}\n台指現價：${r.close != null ? Number(r.close).toFixed(0) : '未取得'}\n出場：同條件W\n★紅框A、黃框看的是加權指數現貨（^TWII，Yahoo 資料），K棒顏色與台指期可能不同\n建議標的（價外）：\n${r.close != null ? window._strikeHint(r.close, !put) : ''}\n時間：${_now}`;
                 _body = window._revOneSide(_body, r.close, d);   // ✅12151612 Ｃ-342
                 if (window._notifyAllowed('急迫')) await emailjs.send(EMAILJS_SERVICE, EMAILJS_NOTIFY_TEMPLATE, {
                     to_email: currentUserEmail, scan_time: _now,
