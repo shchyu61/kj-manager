@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12240205'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12260013'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -22,7 +22,7 @@ SCRIPT_VERSION = '12240205'   # ✅ 鐵律V2：全檔唯一版本識別處，須
 USE_CACHE = True
 WEEKLY_REFRESH_HOUR = 8   # 每天早上更新一次月K快取（long-term）
 USE_CROSS_RUN_CACHE = True   # ✅ 方案②(07061319) 月K/週K跨輪(跨程序)快取，大幅降掃描耗時；出錯自動回退、設False可一鍵關閉   # ★凍結開關 F-02（鐵律AD，改動前必讀凍結清單）
-KLINE_CACHE_FILE = '6_kline_cache.pkl'   # 跨輪快取檔（程式自動產生，保留勿刪）
+KLINE_CACHE_FILE = '6_kline_cache'   # 跨輪快取檔（程式自動產生，保留勿刪）
 five_min_cache = {}  # ✅ 新增 5 分鐘 K 線快取容器
 # ╔══════════════════════════════════════════════════════════════════════╗
 # ║ ★★★ 凍結開關區（鐵律AD）★★★  改動前必讀                          ║
@@ -977,7 +977,7 @@ def get_cash_delivery_set():
             print(f'  ✅ TWSE全額交割上市：{len(new_c)} 支')
             twse_ok = True; break
     if not twse_ok:
-        print(f'  ❌ TWSE全額交割：全部URL均失敗')
+        print('  ❌ TWSE全額交割：全部URL均失敗')
     # ── TPEX上櫃全額交割（多備援URL）
     before = len(codes)
     tpex_urls = [
@@ -993,7 +993,7 @@ def get_cash_delivery_set():
             print(f'  ✅ TPEX全額交割上櫃：{len(codes)-before} 支')
             tpex_ok = True; break
     if not tpex_ok:
-        print(f'  ❌ TPEX全額交割：全部URL均失敗')
+        print('  ❌ TPEX全額交割：全部URL均失敗')
     # ── HTML備援（美化版：抓更多選擇器）
     if not codes:
         try:
@@ -1015,7 +1015,7 @@ def get_cash_delivery_set():
                         print(f'  ✅ 備援HTML全額交割：{len(found)} 支')
                         break
                     else:
-                        print(f'  ⚠️ 備援HTML：頁面存在但未找到股票代碼（可能為動態載入）')
+                        print('  ⚠️ 備援HTML：頁面存在但未找到股票代碼（可能為動態載入）')
         except Exception as e:
             print(f'  ⚠️ 備援HTML失敗：{e}')
     # ── 更新快取
@@ -1844,7 +1844,7 @@ def _tw_prev_trading_day(d):
 
 def _twii_prev_close(daily, now, loader5=None, snap=None):
     """✅12240205（Ｃ-362）加權指數昨收，回傳 (點數, 來源)。日期必須是前一個交易日：
-    ①Yahoo 日K 那一天 ②Yahoo 5分K 那一天 13:20 以後最後一根 ③期交所臺指現貨參考價 ④都沒有 → (None, 原因)，呼叫端不判斷。"""
+    ①Yahoo 日K 那一天 ②期交所臺指現貨參考價（✅12260013 提前） ③Yahoo 5分K 那一天 13:20 以後最後一根 ④都沒有 → (None, 原因)，呼叫端不判斷。"""
     _day = _tw_prev_trading_day(now.date()); _lab = _day[5:].replace('-', '/')
     try:
         for _i in range(len(daily) - 1, -1, -1):
@@ -1855,6 +1855,7 @@ def _twii_prev_close(daily, now, loader5=None, snap=None):
                 break
     except Exception:
         pass
+    _v5 = None
     try:
         if loader5 is None:
             import yfinance as _yf
@@ -1867,18 +1868,43 @@ def _twii_prev_close(daily, now, loader5=None, snap=None):
         _ix = _ix.tz_convert('Asia/Taipei')
         _hit = [_j for _j, _t in enumerate(_ix) if _t.strftime('%Y-%m-%d') == _day and _t.strftime('%H:%M') >= '13:20']
         if _hit:
-            _v = _safe_float(_f['Close'].iloc[_hit[-1]])
-            if _v and _v > 0:
-                return _v, f'{_lab} 5分K最後一根'
+            _v5 = _safe_float(_f['Close'].iloc[_hit[-1]])
+            if not _v5 or _v5 <= 0:
+                _v5 = None
     except Exception:
-        pass
+        _v5 = None
+    _vr = None
     try:
-        _v = ((_taifex_index_snapshot() if snap is None else snap()) or {}).get('spot_ref')
-        if _v and float(_v) > 0:
-            return float(_v), '期交所參考價'
+        _vr = _safe_float(((_taifex_index_snapshot() if snap is None else snap()) or {}).get('spot_ref'))
+        if not _vr or _vr <= 0:
+            _vr = None
     except Exception:
-        pass
+        _vr = None
+    # ✅12260013（Ｃ-366）5分K 最後一根是收盤撮合之前的價格（12/24：37350，官方收盤 37271.13，差 79 點）→ 期交所參考價優先；
+    #   兩個數字差超過 0.4% 就不採用參考價（避免欄位意義不符），日誌把兩個數字都印出來供核對
+    if _vr and (_v5 is None or abs(_vr - _v5) / _v5 <= 0.004):
+        return _vr, f'{_lab} 期交所參考價' + (f'；5分K最後一根 {_v5:.0f}' if _v5 else '')
+    if _v5:
+        return _v5, f'{_lab} 5分K最後一根' + (f'；期交所參考價 {_vr:.0f} 差太多，不採用' if _vr else '')
     return None, f'{_lab} 查無收盤'
+
+
+def _overnight_probe():
+    """✅12260013【隔夜時段探測】只印日誌，不判斷、不寄信：雲端在台灣時間 10～16 點每小時第一輪，印出 EWT、TSM 5分K 最後一根的時間，
+    用來確認 Yahoo 在這個時段有沒有那斯達克隔夜盤資料。"""
+    try:
+        _n = _now_tw()
+        if not IS_GITHUB_ACTIONS or _n.weekday() > 4 or not (10 <= _n.hour <= 16) or _n.minute >= 5:
+            return
+        for _tk in ('EWT', 'TSM'):
+            _f = _normalize_df(yf.download(_tk, period='1d', interval='5m', prepost=True, progress=False))
+            if _f is None or _f.empty:
+                print(f'  🌙 隔夜探測 {_tk}：沒有資料'); continue
+            _t = _f.index[-1]; _t = _t.tz_localize('UTC') if _t.tzinfo is None else _t
+            _t = _t.tz_convert('Asia/Taipei')
+            print(f"  🌙 隔夜探測 {_tk}：5分K 最後一根 {_t.strftime('%m/%d %H:%M')}（台灣時間，距今 {(_n - _t).total_seconds() / 60:.0f} 分）")
+    except Exception as _e:
+        print(f'  🌙 隔夜探測失敗（{str(_e)[:40]}），不影響其他功能')
 
 
 def check_tw_intraday_extreme():
@@ -1889,6 +1915,7 @@ def check_tw_intraday_extreme():
     """
     if not TW_INTRADAY_EXTREME_ENABLED:
         return
+    _overnight_probe()   # ✅12260013 只印日誌
     try:
         _n = _now_tw()
         _tv = _n.hour * 60 + _n.minute
@@ -2513,7 +2540,7 @@ def _tw_scan_slot():
     ・雲端：讀 GitHub 排程事件的 cron 字串——'0 4 * * 1-5'＝平日 12:00 班、'0 2 * * 6'＝週六 10:00 全量重建。
     ・本機（筆電工作排程器，主帥 16:41 b 點：平日 11:55 啟動）：平日 11:45～13:30 執行即視為 12:00 班。
     ・09:05 台股班已取消、22:33 班只掃美股（主帥 17:37「Q5 照建議」）。依據：主帥 2026/09/26 17:12～17:37（Q1～Q5 選定；16:41「全部照建議」；16:55 提醒甲案）"""
-    import os as _o, json as _j
+    import os as _o
     if not IS_GITHUB_ACTIONS:
         _t = _now_tw()
         return '1200' if (_t.weekday() <= 4 and (11 * 60 + 45) <= _t.hour * 60 + _t.minute <= (13 * 60 + 30)) else None
@@ -2761,7 +2788,7 @@ def send_gmail(subject, body, urgent=False, kind='一般', dkey=None):
             return _ok2
         _PENDING_DIGEST.append((subject, body))
         print(f"  🌙 睡眠時段(21:30~07:30)，【一般】通知不寄發：{_shown}")
-        print(f"     → 改由 20:30 排程(cron: 30 12 * * 1-5, UTC)重算後寄出")
+        print("     → 改由 20:30 排程(cron: 30 12 * * 1-5, UTC)重算後寄出")
         return True
     try:
         msg = MIMEMultipart()
@@ -2824,7 +2851,7 @@ def write_cloud_heartbeat(ok=True, sent=0, err=''):
     ★★★用途：GitHub 公開倉庫連續 60 天無提交會自動停用排程且不通知，心跳是唯一能察覺「根本沒執行」的機制；
       網頁逾 26 小時無成功紀錄須醒目警示（ＡＭ６０ 變形三）。"""
     try:
-        import json, os
+        import os
         import requests as _req
         from datetime import timedelta   # ✅09240157 連續天數計算用（模組層未匯入；(180) 抓到）
         cred_json = os.environ.get(FIREBASE_CRED_ENV)
@@ -2965,7 +2992,7 @@ def _claim_alert_firebase(alert_key, today_str):
     回傳：True=本機成功佔位(可發送)；False=已被佔位或佔位衝突(不發送)；None=無憑證或讀取失敗(交呼叫端走本地後援)。
     """
     try:
-        import json, os
+        import json
         import requests as _req
         cred_json = _fb_cred_json()   # ✅09291837 原只讀環境變數（筆電讀不到金鑰檔）
         if not cred_json:
@@ -3707,7 +3734,7 @@ def check_buy_precondition(df, is_weekly=False):
         #   ★★★供上層第三道（result['bull_d']）獨立走條件D 路徑使用。
         #   （沿革見檔尾【附錄．程式註解沿革存查】H-014）
         return _abc, cond_D  # (第一道是否通過[只認ABC], 是否由條件D觸發)
-    except Exception as e:
+    except Exception:
         # print(f"Precondition Error: {e}") # 偵錯用
         return False, False   # ✅Fix:統一回2元組防crash
 
@@ -3849,7 +3876,7 @@ def check_condD_long(df):
         _N = 5
         if df is None or len(df) < _N + 3:
             return False
-        l = df['Low']; bm = df['ma_c_20']; mh = df['macd_hist']; rsi = df['rsi14']
+        l = df['Low']; bm = df['ma_c_20']; mh = df['macd_hist']
         _all_above_mid = bool((l.iloc[-_N:] > bm.iloc[-_N:]).any())   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
         _osc = [float(mh.iloc[i]) for i in range(-_N, 0)]
         _osc_3drop = any(_osc[j] > _osc[j+1] > _osc[j+2] for j in range(len(_osc) - 2))
@@ -3866,7 +3893,7 @@ def check_condD_short(df):
         _N = 5
         if df is None or len(df) < _N + 3:
             return False
-        h = df['High']; bm = df['ma_c_20']; mh = df['macd_hist']; rsi = df['rsi14']
+        h = df['High']; bm = df['ma_c_20']; mh = df['macd_hist']
         _all_below_mid = bool((h.iloc[-_N:] < bm.iloc[-_N:]).any())   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
         _osc = [float(mh.iloc[i]) for i in range(-_N, 0)]
         _osc_3rise = any(_osc[j] < _osc[j+1] < _osc[j+2] for j in range(len(_osc) - 2))
@@ -3984,7 +4011,7 @@ def _gate_evid(df, lbl, long_pos):
             tch = '碰%s：%s %s %.2f／門檻 %.2f（上軌 %.2f）' % (side, df.index[-K + i].strftime('%m/%d'), '最高' if long_pos else '最低', float(px.iloc[i]), float(g.iloc[i]), float(bt.iloc[i]))
         else:
             tch = '近%d根未碰%s（最%s %.2f／門檻 %.2f）' % (K, side, '高' if long_pos else '低', float(px.max() if long_pos else px.min()), float(g.iloc[-1]))
-        r = df['rsi14']; m = df['macd_hist']
+        m = df['macd_hist']
         return '%s %s｜%s｜MACD柱 %.3f→%.3f' % (lbl, tch, _rsi_txt(df), float(m.iloc[-2]), float(m.iloc[-1])) + (('｜' + _G1_EVID[id(df)]) if id(df) in _G1_EVID else '')   # ✅11171232 丁案明細（Ｃ-283）
     except Exception:
         return '%s 明細取得失敗' % lbl
@@ -4021,7 +4048,7 @@ def check_sell_condD(df):
         if exit_B:
             return True, '條件D出場B：最低價跌破布林中軌，強多頭結構破壞'
         return False, ''
-    except Exception as e:
+    except Exception:
         return False, ''
 
 
@@ -4182,7 +4209,7 @@ def check_condE_long(df):
                (float(mh.iloc[-1])>float(mh.iloc[-2])))
         # 新版Result：(C1&C2&C3&C4&C5&C6) | ((C3)&(C11|C12|C72))
         return (C1 and C2 and C3 and C4 and C5 and C6) or (C3 and (C11 or C12 or C72))
-    except Exception as _e:
+    except Exception:
         return False
 
 
@@ -4228,7 +4255,7 @@ def check_condE_short(df):
                (float(h.iloc[-2])<float(o.iloc[-3])) and (float(l.iloc[-2])<float(l.iloc[-3])) and
                (float(mh.iloc[-1])<float(mh.iloc[-2])))
         return (C1 and C2 and C3 and C4 and C5 and C6) or (C3 and (C11 or C12 or C72))
-    except Exception as _e:
+    except Exception:
         return False
 
 
@@ -4314,7 +4341,7 @@ def check_short_eleader(df_d):
                 pass
             return None
         return None
-    except Exception as e:
+    except Exception:
         return None
 
 # ============================================================
@@ -4381,13 +4408,9 @@ def analyse_market_index(ticker, label):
                 _ld = df_d.iloc[-1]; _pd = df_d.iloc[-2]
                 result['macd_d'] = '↑' if float(_ld.get('macd_hist',0)) > float(_pd.get('macd_hist',0)) else '↓'
         else:
-            ok_d = ok_ds = condD_bull_d = condD_bear_d = False
+            condD_bull_d = condD_bear_d = False
 
         # ✅ v05192313：守門員加入條件E，條件D擴展至月K/日K
-        _e_bull_w = check_condE_long(df_w) if df_w is not None else False
-        _e_bull_d = check_condE_long(df_d) if df_d is not None else False
-        _e_bear_w = check_condE_short(df_w) if df_w is not None else False
-        _e_bear_d = check_condE_short(df_d) if df_d is not None else False
         # 多頭A/B/C/E：月K或日K通過（非條件D）
         # ✅09141319 第一道已改為只認 A/B/C（不含 condD），★故此處不必再 `and not condD`。
         #   ★★保留原寫法不會出錯，★但語意上已重複，★★★改為直接使用 ok_*。
@@ -4709,7 +4732,7 @@ def get_weekly_option_hint(current_price, signal_type):
             f"\n策略：建倉後不停損，持有至期貨5分K碰上/下軌反轉或結算"
         )
         return _hint
-    except Exception as _e:
+    except Exception:
         return ""
 
 def _full_third_gate(df, is_long):
@@ -4732,8 +4755,7 @@ def _full_third_gate(df, is_long):
 
 
 def scan_stock(ticker, is_holding=False, _mode_label=None):
-    global _tw_prescreened, _wk_passed_1st, _prescreened_ind
-    global cache_long_1mo, cache_mid_1wk_1d
+    global _wk_passed_1st
     
     # ✅ [新增: 5分K 專用短效快取, 避免 30 分鐘內重複抓取過多 API]
     # 使用變數名 five_min_cache (請確保在程式開頭 global 宣告過)
@@ -4887,7 +4909,6 @@ def scan_stock(ticker, is_holding=False, _mode_label=None):
             is_eleader_ok = _2nd_abc or _2nd_el
             if _condD_long:
                 # ✅ v05192327：高位階第二道 = 日K 條件D OR F（可選，不強制）
-                _2nd_d_ok = check_buy_precondition(_df_1d)[1] if _df_1d is not None else False  # condD日K
                 pass   # ✅09271746 條件D 不得補位第二道：做多第一、二道須碰下軌、做空須碰上軌（表三；主帥 09/27 17:27）
                 print(f'  {"✅" if is_eleader_ok else "⚠️"} {ticker} 第二道高位階(日K D or F) {"通過" if is_eleader_ok else "未通過（條件D補位，繼續）"}')
             else:
@@ -4957,16 +4978,7 @@ def scan_stock(ticker, is_holding=False, _mode_label=None):
 
         if df_5m is None or len(df_5m) < 2 or 'rsi14' not in df_5m.columns: return None
 
-        last_rsi  = float(df_5m['rsi14'].iloc[-1])
-        prev_rsi  = float(df_5m['rsi14'].iloc[-2])
-        try:
-            last_macd = float(df_5m['macd_hist'].iloc[-1])
-            prev_macd = float(df_5m['macd_hist'].iloc[-2])
-            macd_5m_ok = (last_macd > prev_macd)
-        except:
-            macd_5m_ok = False
 
-        rsi_5m_ok = _rsi_dir_ok(df_5m, True)   # ✅11041640 RSI(5)、RSI(10) 箭頭（Ｃ-227）
 
         # ── 第三道：5分K OR 15分K（✅09180937 主帥 09/18 00:00 定案）────────
         #   ★★主帥 09/18 00:00：「我怎麼可能同意只有5分K，而讓家人親友房客沒有15分K判斷是否A轉或V轉可以逃命呢！」
@@ -4985,7 +4997,6 @@ def scan_stock(ticker, is_holding=False, _mode_label=None):
                 df_15m = None
         _g3_long  = bool(_full_third_gate(df_5m, True)  or _full_third_gate(df_15m, True))
         _g3_short = bool(_full_third_gate(df_5m, False) or _full_third_gate(df_15m, False))
-        _g3_label = ('5分K' if _full_third_gate(df_5m, _is_long_ok) else '15分K')
 
         if _is_long_ok:
             # ── 多頭第三道：5分K OR 15分K（條件A/B/C OR E OR eLeader）AND 前1根→當根 V轉 AND RSI 門檻
@@ -5012,7 +5023,7 @@ def scan_stock(ticker, is_holding=False, _mode_label=None):
             return ('SHORT', c, float(ref_df['High'].iloc[-1]), float(ref_df['boll_top20'].iloc[-1]),
                     float(ref_df['rsi14'].iloc[-1]), float(ref_df['rsi14'].iloc[-2]))
  
-    except Exception as e:
+    except Exception:
         # 靜默跳過錯誤
         return None
     return None
@@ -5067,7 +5078,7 @@ def check_tw_daytime_extreme(tse_mkt_result):
         # ✅08092108 與盤中即時版區隔：本封為收盤後確認，主旨加註「收盤確認」
         _subject = f'☁️【雲端】{_emoji}【收盤確認】台股白天極端異動！{_arr}{int(abs(_chg_pts))}點({_chg_pct:+.1f}%)'
         _lines = [
-            f'⚠️ 台股白天大盤極端異動（台灣時間）',
+            '⚠️ 台股白天大盤極端異動（台灣時間）',
             '='*35,
             f'今日^TWII：{_cur:.0f}（前收{_prev:.0f}）',
             f'漲跌幅：{_arr}{int(abs(_chg_pts)):,}點（{_chg_pct:+.2f}%）',
@@ -5093,7 +5104,7 @@ def check_overnight_extreme_move():
     """
     try:
         import yfinance as _yf
-        from datetime import datetime as _dt, timedelta as _tdelta
+        from datetime import datetime as _dt
         import pytz as _pytz
 
         _tz = _pytz.timezone('Asia/Taipei')
@@ -5328,7 +5339,7 @@ def scan_synthetic_fund(fund_name="安聯月配息基金(合成代標)"):
     ・✅11081315 補出場（先修後報，Ｃ-235；原函式只判斷買進）：第一道（月K OR 週K）AND 第二道（日K）AND 第三道（5分K OR 15分K），每一道都用出場三項（stage_pass entry=False，Ｃ-220）。
     ・✅11081315 月K／週K／日K 判斷結果同一天快取於 /tmp（同一個雲端 job 內有效），即時路線每 5 分鐘只重抓 5分K、15分K（主帥 09/26 17:29：「月K、週K 不會每天變，一天抓一次即可」）。
     ・同一根K棒同方向只寄一封；每日每方向最多 2 封（沿用原規定 2 次）。"""
-    global buy_signals, sell_signals
+    global buy_signals
     try:
         print(f"\n🚀 正在啟動合成追蹤：{fund_name}...")
         _fsrc = {}
@@ -5477,7 +5488,7 @@ def write_buy_signal_firebase(ticker, price, condition, now_str, market='TW'):
                 "signals":    {"stringValue": json.dumps(_existing, ensure_ascii=False)},
                 "updated_at": {"stringValue": now_str}}})
         return _r.status_code in (200, 201)
-    except Exception as _e:
+    except Exception:
         return False
 
 def _export_scan_results(buy_signals, sell_signals, now_str):
@@ -5487,19 +5498,13 @@ def _export_scan_results(buy_signals, sell_signals, now_str):
         print("  ℹ️ 無訊號，不輸出CSV/JSON")
         return
     try:
-        import json, csv
-        from datetime import datetime as _dt
-        _date = _now_tw().strftime('%Y%m%d_%H%M')   # ✅08060719 時區修正
+        import csv
         # 整理買進訊號
         _buy = [{'market':s[0],'code':s[1],'close':round(s[2],2),'rsi':round(s[3],1),
                  'boll':s[4],'conditions':str(s[5])} for s in buy_signals]
-        _sell = [{'market':s[0],'code':s[1],'close':round(s[2],2),'rsi':round(s[3],1)} for s in sell_signals]
         # 買進代碼清單（純代碼，方便複製）
         _buy_codes = [s[1] for s in buy_signals]
-        _sell_codes = [s[1] for s in sell_signals]
         # JSON（完整資訊）
-        _result = {'scan_time':now_str,'buy':_buy,'sell':_sell,
-                   'buy_codes':_buy_codes,'sell_codes':_sell_codes}
         # ✅ v05231340：停用JSON輸出，只保留CSV（JSON不方便複製代碼）
         # ✅ v05280820：CSV改為當日累計，同標的只出現1次（market+code去重）
         if _buy:
@@ -5535,20 +5540,20 @@ def _export_scan_results(buy_signals, sell_signals, now_str):
 def _print_scan_summary(buy_signals, sell_signals):
     """✅ v05171047：掃描完成後底部統整，不用往上翻"""
     print(f"\n{'═'*55}")
-    print(f"  📊 掃描結果統整（不用往上翻）")
+    print("  📊 掃描結果統整（不用往上翻）")
     print(f"{'═'*55}")
     if buy_signals:
         print(f"  ⭐ 做多進場信號（{len(buy_signals)}支）：")
         for s in buy_signals:
             print(f"    {s[0]} {s[1]}  收：{s[2]:.2f}  RSI：{s[3]:.1f}  {s[4]}")
     else:
-        print(f"  ⭐ 做多進場：無")
+        print("  ⭐ 做多進場：無")
     if sell_signals:
         print(f"  🔴 賣出/做空信號（{len(sell_signals)}支）：")
         for s in sell_signals:
             print(f"    {s[0]} {s[1]}  收：{s[2]:.2f}  RSI：{s[3]:.1f}")
     else:
-        print(f"  🔴 賣出/做空：無")
+        print("  🔴 賣出/做空：無")
     print(f"{'═'*55}\n")
 
 
@@ -5586,7 +5591,6 @@ def signal_within_n(check_func, df, n=3, reverse_check=None):
 
 def check_financial_health_finmind(stock_id):
     """✅ v05170954：FinMind財務篩選 流動比率>1.5"""
-    global _finmind_cache
     from datetime import datetime as _dt,timedelta as _td
     now=_dt.now()  # ⏱️elapsed快取TTL用，非日期/星期判斷 → 時區無關（08090225 依自檢(5)逐筆確認）
     if stock_id in _finmind_cache:
@@ -5614,7 +5618,6 @@ def check_financial_health_finmind(stock_id):
 
 
 def check_institutional_buying(stock_id):
-    global _finmind_cache
     """✅ v05171758：法人合計淨買條件（外資+投信+自營，加分制）
     來源：FinMind TaiwanStockInstitutionalInvestorsBuySell（日報）
     說明：主力強度為三竹/eleader平台專屬指標，無公開API
@@ -5624,7 +5627,6 @@ def check_institutional_buying(stock_id):
     費用：48支×1次/天=48次，遠低於FinMind免費額度600次/天
     回傳：{'net_buy': float, 'is_buying': bool, 'detail': str}
     """
-    global _finmind_cache
     from datetime import datetime as _dt, timedelta as _td
     _cache_key = f'inst_{stock_id}'
     now = _dt.now()  # ⏱️elapsed快取TTL用，非日期/星期判斷 → 時區無關（08090225 依自檢(5)逐筆確認）
@@ -5663,7 +5665,7 @@ def check_institutional_buying(stock_id):
         detail = f"外資{'+' if foreign>=0 else ''}{int(foreign/1000)}K 投信{'+' if trust>=0 else ''}{int(trust/1000)}K 自營{'+' if dealer>=0 else ''}{int(dealer/1000)}K"
         result = {'net_buy': total, 'is_buying': total > 0, 'detail': detail}
         _finmind_cache[_cache_key] = {'data': result, 'ts': now}; return result
-    except Exception as _e:
+    except Exception:
         _finmind_cache[_cache_key] = {'data': _empty, 'ts': now}; return _empty
 
 
@@ -5694,7 +5696,6 @@ def apply_institutional_bonus_score(buy_signals):
 
 
 def apply_finmind_filter(stock_codes):
-    global _finmind_cache
     """✅ v05170954：FinMind財務篩選（<4支不啟用）"""
     if not stock_codes: return stock_codes
     results={c:check_financial_health_finmind(c) for c in stock_codes}
@@ -5710,7 +5711,6 @@ def check_tdcc_holder_trend(stock_id):
     """✅ v05171629：集保大戶持股趨勢（加分制，7天快取，週報不超FinMind免費額度）
     大戶=400張以上(level 6~10)，散戶=200張以下(level 1~4)，連1週即符合
     """
-    global _finmind_cache
     from datetime import datetime as _dt,timedelta as _td
     _ck=f'tdcc_{stock_id}'; now=_dt.now()  # ⏱️elapsed快取TTL用，非日期/星期判斷 → 時區無關（08090225 依自檢(5)逐筆確認）
     if _ck in _finmind_cache:
@@ -5737,7 +5737,6 @@ def check_tdcc_holder_trend(stock_id):
 
 
 def apply_tdcc_bonus_score(buy_signals):
-    global _finmind_cache
     """✅ v05171629：集保大戶加分排序（>4支才啟用，加分制不阻斷通知）"""
     if len(buy_signals)<=4: return buy_signals
     print(f"  🏆 集保大戶加分排序（{len(buy_signals)}支>4支，啟用）")
@@ -5789,7 +5788,6 @@ def process_pending_gmail_requests(now_str):
     """
     try:
         import json, os, requests as _req
-        from datetime import datetime; import pytz
         cred_json = os.environ.get(FIREBASE_CRED_ENV)
         if not cred_json:
             _cf = os.path.join(os.path.dirname(os.path.abspath(__file__)), FIREBASE_CRED_FILE)
@@ -5850,7 +5848,6 @@ def write_scan_status_to_firebase(buy_count, sell_count, now_str):
     """✅ v05170940：寫入掃描完成狀態到Firebase，供網頁版「上次掃描時間」顯示使用"""
     try:
         import json, os, requests as _req
-        from datetime import datetime; import pytz
         cred_json = os.environ.get(FIREBASE_CRED_ENV)
         if not cred_json:
             _cf = os.path.join(os.path.dirname(os.path.abspath(__file__)), FIREBASE_CRED_FILE)
@@ -5982,7 +5979,7 @@ def write_tw_prescreened(codes_list, indicators_dict=None):
 def _fs_prescreen_url_token():
     """✅09280149 取得 Firestore tw_prescreened 文件網址與存取權杖（與 write_tw_prescreen_status 同一取法）；失敗回 (None, None)。"""
     try:
-        import json, os, requests as _rq
+        import json, os
         cred_json = os.environ.get(FIREBASE_CRED_ENV)
         if not cred_json:
             _cf = os.path.join(os.path.dirname(os.path.abspath(__file__)), FIREBASE_CRED_FILE)
@@ -6447,28 +6444,18 @@ def _condw_gate3(df, nbars, label):
         print(f'  \u26a0\ufe0f 條件W：{label} 指標計算失敗，跳過')
         return None
     n  = nbars
-    lo = df['Low']; hi = df['High']
     bb = df['boll_bot20']; bt = df['boll_top20']
-    bm = df['ma_c_20']; mh = df['macd_hist']; rsi = df['rsi14']
+    mh = df['macd_hist']; rsi = df['rsi14']
     rsi_now  = float(rsi.iloc[-1]); rsi_prev = float(rsi.iloc[-2])
     mh_now   = float(mh.iloc[-1]);  mh_prev  = float(mh.iloc[-2])
     close    = float(df['Close'].iloc[-1])
     boll_bot = float(bb.iloc[-1]);  boll_top = float(bt.iloc[-1])
-    rsi_up = rsi_now > rsi_prev; rsi_dn = rsi_now < rsi_prev
-    mac_up = mh_now  > mh_prev;  mac_dn = mh_now  < mh_prev
+    rsi_up = rsi_now > rsi_prev
+    mac_up = mh_now  > mh_prev
 
-    # ── 多方：V轉觸底翻揚（條件A／B／E 任一）──
-    _cA = (lo.iloc[-n:] <= _gate_lower(bt.iloc[-n:], bb.iloc[-n:])).any() and rsi_up and mac_up
-    _cB = ((lo.iloc[-n:] < bm.iloc[-n:]).any() and (hi.iloc[-n:] < bt.iloc[-n:]).any()   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-           and len(mh) >= n + 1
-           and all(float(mh.iloc[-n-1+j]) > float(mh.iloc[-n+j]) for j in range(n-1))
-           and mac_up)
-    try:
-        _cE = bool(check_condE_long(df))
-    except Exception:
-        _cE = False
+    # ── 多方：V轉觸底翻揚 ──
+    # ✅12260013 舊式條件A／B／E／eLeader 的重複計算已移除：結果早已沒有用到（09/19 起只看 stage_pass），判斷不變；以下註解保留沿革
     # ✅09170658 更正 09170232 P0③：當根閘門不是刪除，而是改為近 TOUCH_LOOKBACK_BARS 根碰下軌（條件B／E 原本不看碰軌，刪除會變寬鬆）
-    _touch_lo = bool((lo.iloc[-TOUCH_LOOKBACK_BARS:] <= _gate_lower(bt.iloc[-TOUCH_LOOKBACK_BARS:], bb.iloc[-TOUCH_LOOKBACK_BARS:])).any())
     # ✅09192332【條件W 第三道改用統一判斷】主帥 09/19 09:43「乙的加強版」：條件ABCDEFW 全適用同一套。
     #   ★原式為 (條件A or B or E) and RSI↑ and MACD↑ and 碰下軌 → ★★條件E 可單獨成立，與三道統一牴觸。
     #   ★★★改用 stage_pass()：碰軌(近5) AND OSC 前置 AND 轉折(以最高／最低價) AND 前1根實體。
@@ -6485,17 +6472,7 @@ def _condw_gate3(df, nbars, label):
     # ── 空方鏡像：Λ轉觸頂翻落（★R-08 已於 08/19 撤銷，★★做空為主帥要求）──
     _short = False
     if CONDW_ENABLE_SHORT:
-        _sA = (hi.iloc[-n:] >= _gate_upper(bt.iloc[-n:], bb.iloc[-n:])).any() and rsi_dn and mac_dn
-        _sB = ((hi.iloc[-n:] > bm.iloc[-n:]).any() and (lo.iloc[-n:] > bb.iloc[-n:]).any()   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-               and len(mh) >= n + 1
-               and all(float(mh.iloc[-n-1+j]) < float(mh.iloc[-n+j]) for j in range(n-1))
-               and mac_dn)
-        try:
-            _sE = bool(check_condE_short(df))
-        except Exception:
-            _sE = False
         # ✅09170658 更正 09170232 P0③：改為近 TOUCH_LOOKBACK_BARS 根碰上軌，鏡像多方
-        _touch_hi = bool((hi.iloc[-TOUCH_LOOKBACK_BARS:] >= _gate_upper(bt.iloc[-TOUCH_LOOKBACK_BARS:], bb.iloc[-TOUCH_LOOKBACK_BARS:])).any())
         _short = bool(stage_pass(df, False, entry=True) or check_condH(df, False))   # ✅09192332 空方鏡像
         _short = bool(_short and _dif_dn)   # ✅11081315 DIF 同向（Ｃ-231）
 
@@ -7427,6 +7404,9 @@ def scan_condition_g():
         print(f"  ℹ️ 條件G {_nm}：紅框={'✓' if x['red_ok'] else '✗'}（{'；'.join(x['red']) or '無'}）  黃框={'✓' if x['yellow_ok'] else '✗'}")
         if not x['go']:
             continue
+        if _condg_marked(f'condG_{today}_{d}', today):   # ✅12260013 今天這個方向已寄過 → 直接靜音（原本先跑即時確認，日誌會印出「失效過」造成誤會）
+            print(f'  ℹ️ 條件G：condG_{today}_{d} 今日已發（筆電與雲端以 Firestore 佔位，只發一封），靜音')
+            continue
         _nwhy = ''   # ✅12240205 寄信前再看現在（Ｃ-358）；在佔位之前判斷，擋下就不佔今日額度
         if CONDG_NOW_CHECK and r.get('bar_end') is not None:
             from datetime import timedelta as _tdg
@@ -7604,13 +7584,12 @@ def scan_condition_j():
 
 def _kline_cache_path():
     import os
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), KLINE_CACHE_FILE)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), KLINE_CACHE_FILE + ('.pkl' if IS_GITHUB_ACTIONS else ''))   # ✅12260013 筆電不加副檔名（Ｃ-177）；雲端照舊，因為 stock_scan.yml 第 203 行用這個檔名快取
 
 def load_cross_run_cache():
     """✅ 方案②(07061319) 程序啟動時載入『今日』跨輪月K/週K快取；任何錯誤自動回退(不影響掃描)。"""
     if not USE_CROSS_RUN_CACHE:
         return
-    global cache_long_1mo, cache_mid_1wk_1d
     try:
         import pickle, os
         p = _kline_cache_path()
@@ -7808,8 +7787,8 @@ def check_holdings_health():
         + f"\n{'='*46}\n"
         f"合計：示警 {_alert_cnt} 檔／續抱 {_ok_cnt} 檔／失敗 {_fail_cnt} 檔"
         + (f"（失敗：{'、'.join(_fail_names)}）" if _fail_names else "") + "\n"
-        f"※ 本信為持股出場示警，非即時買賣訊號；實際進出仍請自行判斷。\n"
-        f"※ 持股清單於程式 HOLDINGS_TW／HOLDINGS_US／HOLDINGS_CRYPTO／HOLDINGS_FX／HOLDINGS_GOLD 設定。\n"
+        "※ 本信為持股出場示警，非即時買賣訊號；實際進出仍請自行判斷。\n"
+        "※ 持股清單於程式 HOLDINGS_TW／HOLDINGS_US／HOLDINGS_CRYPTO／HOLDINGS_FX／HOLDINGS_GOLD 設定。\n"
     )
     try:
         _hn = _now_tw(); _hk = 'holdings_health_%s' % _hn.strftime('%Y-%m-%d')   # ✅11182317 每晚只寄一封（20:02 寄出後 20:32 不再寄；主帥 11/18 第 2 點；Ｃ-291；前案：11081645 同一時段一封）；舊註：   # ✅11081645 雲端與筆電同一時段只寄一封（主帥 2026/11/08 16:15 第 2 點：「搞什麼?我不是早就定案【本機版】【網頁版】【雲端版】都要同步改版和一樣內容和時間和程式碼嗎?為什麼到今天2026/11/8了,竟然還有【沒有20 點班次】或【三版不一致】的情形發生!!!?」；16:19：「補充,一樣只要寄1次通知信就好,不要本機版和網頁版各寄1封吵到我!」）
@@ -7887,29 +7866,8 @@ def _exit_stage1_ok(df1, is_long, label=''):
 
 def _intraday_third_gate(df, g1l, g1s, g2l, g2s, is_long, is_short):
     """✅09171036 第三道判斷（純函式，不下載、不寄信）。回傳 'buy'／'close'／'sell'／'cover'／None（優先順序比照期貨 5分K）。"""
+    # ✅12260013 舊式條件A／B／E／eLeader 的重複計算已移除：結果早已沒有用到（09/19 起只看 stage_pass），判斷不變；以下註解保留沿革
     try:
-        K = TOUCH_LOOKBACK_BARS
-        n = BUY_LOOKBACK_5MK
-        l = df['Low']; h = df['High']; bb = df['boll_bot20']; bt = df['boll_top20']
-        bm = df['ma_c_20']; mh = df['macd_hist']; rsi = df['rsi14']
-        r_now = float(rsi.iloc[-1]); r_prev = float(rsi.iloc[-2])
-        m_now = float(mh.iloc[-1]);  m_prev = float(mh.iloc[-2])
-        r_up, r_dn = r_now > r_prev, r_now < r_prev
-        m_up, m_dn = m_now > m_prev, m_now < m_prev
-        t_lo = bool((l.iloc[-K:] <= _gate_lower(bt.iloc[-K:], bb.iloc[-K:])).any())
-        t_hi = bool((h.iloc[-K:] >= _gate_upper(bt.iloc[-K:], bb.iloc[-K:])).any())
-        cA = bool((l.iloc[-n:] <= _gate_lower(bt.iloc[-n:], bb.iloc[-n:])).any()) and r_up and m_up
-        cB = (bool((l.iloc[-n:] < bm.iloc[-n:]).any()) and bool((h.iloc[-n:] < bt.iloc[-n:]).any())   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-              and len(mh) >= n + 1 and all(float(mh.iloc[-n-1+j]) > float(mh.iloc[-n+j]) for j in range(n-1)) and m_up)
-        sA = bool((h.iloc[-n:] >= _gate_upper(bt.iloc[-n:], bb.iloc[-n:])).any()) and r_dn and m_dn
-        sB = (bool((h.iloc[-n:] > bm.iloc[-n:]).any()) and bool((l.iloc[-n:] > bb.iloc[-n:]).any())   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-              and len(mh) >= n + 1 and all(float(mh.iloc[-n-1+j]) < float(mh.iloc[-n+j]) for j in range(n-1)) and m_dn)
-        try: cE = bool(check_condE_long(df))
-        except Exception: cE = False
-        try: sE = bool(check_condE_short(df))
-        except Exception: sE = False
-        cF = check_buy_eleader(df) is not None
-        sF = check_short_eleader(df) is not None
         # ✅09191108【第三道改用 stage_pass】主帥 09/19 09:43「乙的加強版」：三道同一套規則。
         #   ★一般進場：第一道 AND 第二道 AND 第三道(stage_pass)；★★條件E／eLeader 不再單獨使第三道成立。
         _s3_long  = stage_pass(df, True,  entry=True)
@@ -8214,24 +8172,6 @@ def _intraday_merge(df, gates, is_long, is_short):
     return None, []
 
 
-def _intraday_gates(df_d, df_30):
-    """✅09171036 第一道（日K，近5根同時滿足碰軌與轉折 n=3）與第二道（30分K）。回傳 (第一道多, 第一道空, 第二道多, 第二道空)。"""
-    def _g(fn_pre, fn_e, fn_el, df, within):
-        if df is None or len(df) < 25:
-            return False
-        try:
-            a = signal_within_n(lambda d: fn_pre(d)[0], df, n=3) if within else bool(fn_pre(df)[0])   # n=3＝（舊制字樣已移除，見檔尾附錄）
-        except Exception:
-            a = False
-        try: e = bool(fn_e(df))
-        except Exception: e = False
-        try: f = fn_el(df) is not None
-        except Exception: f = False
-        return bool(a)   # ✅10051453 甲-5：只認 stage_pass（舊「OR 條件E OR eLeader」09/19 已廢止）；本函式現無呼叫端，整潔批刪除（稽核報告 10051453 丙-11）
-    return (_g(check_buy_precondition, check_condE_long, check_buy_eleader, df_d, True),
-            _g(check_short_precondition, check_condE_short, check_short_eleader, df_d, True),
-            _g(check_buy_precondition, check_condE_long, check_buy_eleader, df_30, False),
-            _g(check_short_precondition, check_condE_short, check_short_eleader, df_30, False))
 
 
 _intraday_tf_cache = {}
@@ -8318,7 +8258,6 @@ def _touch_detail(df, is_long, n=None):
             if _ok:
                 _hit = _k
                 break
-        _r0 = float(df['rsi14'].iloc[-2]); _r1 = float(df['rsi14'].iloc[-1])
         _m0 = float(df['macd_hist'].iloc[-2]); _m1 = float(df['macd_hist'].iloc[-1])
         if is_long:
             _turn = 'V轉成立（RSI(5)、RSI(10)↑ 且 MACD柱↑）' if (_rsi_dir_ok(df, True) and _m1 > _m0) else 'V轉未成立'
@@ -8352,7 +8291,7 @@ def _band_pos(df):
 def _intraday_body(tk, label, sig, name, df, gates, routes, is_long_sig, now_str, stage1_txt='', pos_long=None, pos_frames=None):
     """✅09180924【通知信改寫】首行寫清楚多空與動作，碰軌寫明上下軌與第幾根、V轉或A轉，關卡以✅／✗ 表示。"""
     _band, _hit, _turn = _touch_detail(df, is_long_sig)
-    _px = float(df['Close'].iloc[-1]); _r0 = float(df['rsi14'].iloc[-2]); _r1 = float(df['rsi14'].iloc[-1])
+    _px = float(df['Close'].iloc[-1])
     _bt = float(df['boll_top20'].iloc[-1]); _bb = float(df['boll_bot20'].iloc[-1])
     _touch = (f"近 {TOUCH_LOOKBACK_BARS} 根中第 {_hit} 根碰{_band} → {_turn}" if _hit
               else (f"近 {TOUCH_LOOKBACK_BARS} 根未碰{_band}（條件D 追高／追低不套碰軌）" if sig in ('buyD', 'sellD')
@@ -8652,15 +8591,14 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
                 if _df is None:
                     print(f'  ⚠️ 15分K：{_tk} 指標計算失敗，跳過'); continue
 
-                _l = _df['Low']; _h = _df['High']
                 _bb = _df['boll_bot20']; _bt = _df['boll_top20']
                 _mh = _df['macd_hist'];  _rsi = _df['rsi14']
                 _close    = float(_df['Close'].iloc[-1])
                 _boll_bot = float(_bb.iloc[-1]); _boll_top = float(_bt.iloc[-1])
                 _r_now = float(_rsi.iloc[-1]); _r_prev = float(_rsi.iloc[-2])
                 _m_now = float(_mh.iloc[-1]);  _m_prev = float(_mh.iloc[-2])
-                _r_up   = _r_now > _r_prev;  _r_dn = _r_now < _r_prev
-                _m_up   = _m_now > _m_prev;  _m_dn = _m_now < _m_prev
+                _r_up   = _r_now > _r_prev
+                _m_up   = _m_now > _m_prev
 
                 # ✅08301755【15分K 容忍度改綁通道寬度】多空兩側同步（ＡＫ１８）
                 #   半通道寬 = (上軌-下軌)/2 = 2σ；不依賴 boll_mid20 欄位（部分路徑未建）
@@ -8668,14 +8606,9 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
                 # _buy_gate  = _gate_lower(_boll_top, _boll_bot)
                 # _sell_gate = _gate_upper(_boll_top, _boll_bot)
                 #   （沿革見檔尾【附錄．程式註解沿革存查】H-022）
-                _bb_gate   = _gate_lower(_bt.iloc[-_n15:], _bb.iloc[-_n15:])
-                _bt_gate   = _gate_upper(_bt.iloc[-_n15:], _bb.iloc[-_n15:])
 
                 # 多方：近5根任一最低價觸及布林下軌帶（位階）AND 近5根碰下軌（附加）AND 前1根→當根 RSI↑ AND MACD柱↑   # ✅09181106 18→5（碰軌丙案）
                 # ✅09170658 更正 09170232 P0③：原「_close <= _buy_gate」當根門檻不是刪除，而是改為近 TOUCH_LOOKBACK_BARS 根碰軌；平倉回補共用同一組判斷
-                _x_hi = bool((_h.iloc[-TOUCH_LOOKBACK_BARS:] >= _gate_upper(_bt.iloc[-TOUCH_LOOKBACK_BARS:], _bb.iloc[-TOUCH_LOOKBACK_BARS:])).any())
-                _x_lo = bool((_l.iloc[-TOUCH_LOOKBACK_BARS:] <= _gate_lower(_bt.iloc[-TOUCH_LOOKBACK_BARS:], _bb.iloc[-TOUCH_LOOKBACK_BARS:])).any())
-                _near_low  = (_l.iloc[-_n15:] <= _bb_gate).any()
                 _g1l, _g1s, _g2l, _g2s = (gates or {}).get(_tk, (False, False, False, False))   # ✅09170937
                 _buy  = (_g1l and _g2l and stage_pass(_df, True, entry=True)   # ✅09271746 第三道改表二（主帥 09/27 16:36）
                          )   # ✅11041640 RSI 門檻停用（Ｃ-227；表二⑤已含 RSI(5)、RSI(10) 箭頭）
@@ -8689,7 +8622,6 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
                 #     導致 2026/08/26 10:08 在 RSI=69.5(>65) 的上漲趨勢中發出做空訊號。
                 #     ★5分K路徑(第4875行)與日K路徑本來就有此門檻，★只有15分K漏掉 → ＡＫ１８。
                 #   （沿革見檔尾【附錄．程式註解沿革存查】H-023）
-                _near_high = (_h.iloc[-_n15:] >= _bt_gate).any()
                 _sell = (_g1s and _g2s and stage_pass(_df, False, entry=True)   # ✅09271746 同上
                          )   # ✅11041640 RSI 門檻停用（Ｃ-227；表二⑤已含 RSI(5)、RSI(10) 箭頭）
                 _sell = bool(_sell or (_g1s and _g2s and check_condD_short(_df)))   # ✅09180234 條件D 空方鏡像：第一道 AND 第二道   # ✅09170658 近 TOUCH_LOOKBACK_BARS 根碰上軌（原當根收盤價門檻），鏡像多方
@@ -8709,7 +8641,6 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
                                 _df1st_15s.append(_x1)
                     except Exception:
                         continue
-                _df1st_15 = _df1st_15s[0] if _df1st_15s else None
                 # ✅09221651 出場三道 AND：補抓第一道日K 與第二道 EWT 30分K；★回補由舊式 RSI↑ MACD柱↑ 改為與平倉鏡像
                 _df0_15 = _df2nd_15 = None
                 try:
@@ -8747,7 +8678,7 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
                 _now_str = _tw.strftime('%Y/%m/%d %H:%M')
                 _opt = _opt_hint_if_window(_close, 'buy' if _dir in ('buy', 'cover') else 'sell')   # ✅09170255 平倉＝轉弱建議 PUT、回補＝轉強建議 CALL（比照 5分K）
                 if _dir == 'buy':
-                    _title = f"☁️【雲端】⭐【期貨15分K買進訊號】⭐"
+                    _title = "☁️【雲端】⭐【期貨15分K買進訊號】⭐"
                     _body  = (f"{_title}\n標的：{_tk}\n"
                               f"收盤：{_close:.2f}　布林下軌：{_boll_bot:.2f}\n"
                               f"RSI：{_r_prev:.1f} → {_r_now:.1f}（↑）　MACD柱：{_m_prev:+.2f} → {_m_now:+.2f}（↑）\n"
@@ -8771,7 +8702,7 @@ def scan_futures_15mk(gates=None):   # ✅09170937 gates＝{標的: (第一道�
                               f"時間：{_now_str}" + _opt)
                     _sub = f"☁️【雲端】🟢期貨15分K平空回補 {_tk} - {_now_str}"
                 else:
-                    _title = f"☁️【雲端】🔻【期貨15分K做空訊號】🔻"
+                    _title = "☁️【雲端】🔻【期貨15分K做空訊號】🔻"
                     _body  = (f"{_title}\n標的：{_tk}\n"
                               f"收盤：{_close:.2f}　布林上軌：{_boll_top:.2f}\n"
                               f"RSI：{_r_prev:.1f} → {_r_now:.1f}（↓）　MACD柱：{_m_prev:+.2f} → {_m_now:+.2f}（↓）\n"
@@ -8946,7 +8877,7 @@ def _weekly_band_reminder(now=None):
 def main_task():
 
     # 🔥 宣告 global 確保全域共用
-    global cache_long_1mo, cache_mid_1wk_1d, buy_signals, sell_signals, delist_signals, _futures_is_holding, _futures_is_short  # ✅ 07031936 加入期貧持倬全域
+    global buy_signals, sell_signals, delist_signals, _futures_is_holding, _futures_is_short  # ✅ 07031936 加入期貧持倬全域
     global _holdings_sent   # ✅ (07130626) 持股每日健檢
     global _prescreened_ind   # ✅09180234【缺陷修正】原未宣告 global → 下方 `_prescreened_ind = {}` 變成區域變數，
                               #   而 scan_stock 寫入的是全域 → 上傳時取到空字典，雲端紀錄長期顯示「指標 0 支」（主帥 09/18 02:34 提供 09/16 log 佐證）
@@ -9008,10 +8939,17 @@ def main_task():
             from datetime import timedelta as _td14
             _d14 = (_t14 - _td14(days=3 if _t14.weekday() == 0 else 1)).strftime('%Y-%m-%d'); _hm14 = '次日' + _hm14; _xd14 = True
             print(f'  ⚠️ 本班是 12:00 排程事件，卻在隔天 {_t14.strftime("%H:%M")} 才送達（GitHub 跨日延遲）→ 歸 {_d14} 之 12:00 班，不佔今日班次（Ｃ-324）')
-        _cl14 = _claim_alert_firebase(f'twscan_{_slot14}', _d14)
+        # ✅12260013（Ｃ-367）台股休市日：不登記、不掃描，狀態寫「休市」（12/25 行憲紀念日網頁仍顯示「由筆電開始」；雲端若較晚到還會誤寄「掃描延後」提醒信）
+        _cx14 = _slot14 == '1200' and (_d14 in TW_MARKET_HOLIDAYS or (not _xd14 and _tw_market_closed_today()))
+        _cl14 = False if _cx14 else _claim_alert_firebase(f'twscan_{_slot14}', _d14)
         if _cl14 is None and not IS_GITHUB_ACTIONS:   # ✅09291837 筆電登記失敗須醒目告知（主帥 09/29 18:37）
             print('  ⚠️⚠️ 筆電無法在雲端登記「今日 %s 班已掃」（缺 Firebase 金鑰檔或連線失敗）→ 雲端備援仍會重掃並寄提醒信' % _slot14)
-        if _cl14 is False:
+        if _cx14:
+            if 'TW' in active_markets:
+                active_markets.remove('TW')
+            print(f"  📅 {_d14} 台股休市（{TW_MARKET_HOLIDAYS.get(_d14, '資料判定')}）→ 12:00 台股掃描不執行，不是程式異常")
+            _tw_scan_status_write('1200', '休市', _hm14, _d14)
+        elif _cl14 is False:
             if 'TW' in active_markets:
                 active_markets.remove('TW')
             print(f'  ⏭️ 台股 {_slot14} 班今日已由另一台機器執行，本班不再掃台股（同班只跑一次）')
@@ -9044,7 +8982,7 @@ def main_task():
     # 掃描前預先抓取全額交割清單（快取後不重複抓）
     _skip_cash = (TEST_MODE in ('5mk', 'futures')) or ('TW' not in active_markets and 'CRYPTO' not in active_markets)
     if ENABLE_CASH_DELIVERY_CHECK and not _skip_cash:
-        print(f"\n🔍 正在更新全額交割股清單...")
+        print("\n🔍 正在更新全額交割股清單...")
         get_cash_delivery_set()
 
 # ============================================================
@@ -9118,9 +9056,9 @@ def main_task():
             print(f'   快取共 {len(_cached_codes)} 支 → 本次掃描 {len(tw_list)} 支')
         else:
             if _is_saturday_scan:
-                print(f'\n📊 台股：週六全量掃描 1827支（強制更新預篩清單）')
+                print('\n📊 台股：週六全量掃描 1827支（強制更新預篩清單）')
             else:
-                print(f'\n📊 台股：Firebase無預篩快取，執行完整掃描')
+                print('\n📊 台股：Firebase無預篩快取，執行完整掃描')
 
         total_tw = len(tw_list)
         print(f'📊 台股掃描：共{total_tw}支')
@@ -9478,20 +9416,18 @@ def main_task():
                             _1st_ewt60_long  = bool(stage_pass(_dfe60, True, entry=True))   # ✅09221912 移除 OR 條件E／eLeader（09/19 已廢止）
                             _1st_ewt60_short = bool(stage_pass(_dfe60, False, entry=True))   # ✅09221912 移除 OR 條件E／eLeader（09/19 已廢止）
                     else:
-                        print(f'  ⚠️ EWT 60分K 資料不足，第一道不含 EWT 60分K')
+                        print('  ⚠️ EWT 60分K 資料不足，第一道不含 EWT 60分K')
                 except Exception as _ee60:
                     print(f'  ⚠️ EWT 60分K 取得失敗（{str(_ee60)[:40]}），第一道不含 EWT 60分K')
                 # 第二道：EWT 30分K（夜盤方向確認）
                 _df30 = _yf30.download('EWT', period='5d', interval='30m', progress=False)
                 if _df30 is None or len(_df30) < 20:
-                    print(f'  ⚠️ EWT 30分K資料不足')
+                    print('  ⚠️ EWT 30分K資料不足')
                     if not (_futures_is_holding or _futures_is_short):
                         print('     無持倉 → 跳過'); continue
                     _df30 = None   # ✅09171354 有持倉時不跳過，第二道視為未通過，照常檢查平倉回補
                 df5_d = calc_indicators(_df30) if _df30 is not None else None
                 if df5_d is None and not (_futures_is_holding or _futures_is_short): continue
-                _orig5 = BUY_LOOKBACK_BARS
-                globals()['BUY_LOOKBACK_BARS'] = BUY_LOOKBACK_DAILY
                 # ✅ v05181836：第一道=日K AND EWT 30分K雙重確認
                 # ✅ v05192327：5分K第二道EWT 30分K加E和F
                 # ✅09221912【期貨進場第二道】主帥 09/22 19:12：「進場的期貨第二道和平倉的第二道一樣要看『第二道（^TWII 30分K OR EWT 30分K）』」
@@ -9550,12 +9486,10 @@ def main_task():
                     continue
 
                 # ✅09170846【近N根條件A/B】BUY_LOOKBACK_5MK＝5（碰軌丙案，原 54）
-                n5 = BUY_LOOKBACK_5MK
                 l5   = df5['Low']
                 h5   = df5['High']
                 bb5  = df5['boll_bot20']
                 bt5  = df5['boll_top20']
-                bm5  = df5['ma_c_20']
                 mh5  = df5['macd_hist']
                 rsi5 = df5['rsi14']
 
@@ -9569,17 +9503,11 @@ def main_task():
 
                 rsi_rising   = rsi_now > rsi_prev
                 macd_rising  = mh_now  > mh_prev
-                rsi_falling  = rsi_now < rsi_prev
-                macd_falling = mh_now  < mh_prev
 
+                # ✅12260013 舊式條件A／B／E／eLeader 的重複計算已移除：結果早已沒有用到（09/19 起只看 stage_pass），判斷不變；以下註解保留沿革
                 # ── 條件A：近5根任一最低價 <= 近下軌門檻（通道制取較嚴）AND 前1根→當根 RSI↑ AND MACD柱↑   # ✅09181106
                 # ✅08301905 容忍度改綁通道寬度；原式：bb5.iloc[-n5:] * BUY_BOLL_TOLERANCE
-                _fut_cond_A = (l5.iloc[-n5:] <= _gate_lower(bt5.iloc[-n5:], bb5.iloc[-n5:])).any() and rsi_rising and macd_rising
                 # ── 條件B：近5根最低均<布林中軌 AND 最高均<布林上軌 AND 前N根MACD縮 AND 當根MACD放大   # ✅09181106
-                _fut_low_mid  = (l5.iloc[-n5:] < bm5.iloc[-n5:]).any()   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-                _fut_high_top = (h5.iloc[-n5:] < bt5.iloc[-n5:]).any()   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-                _fut_macd_shr = len(mh5) >= n5+1 and all(float(mh5.iloc[-n5-1+j]) > float(mh5.iloc[-n5+j]) for j in range(n5-1))
-                _fut_cond_B   = _fut_low_mid and _fut_high_top and _fut_macd_shr and macd_rising
                 # ✅ v06160503修復：near_lower/near_upper 原定義在使用之後(use-before-def)，上移至此
                 #   建倉、平倉、回補、條件D 共用這兩個判斷
                 #   （沿革見檔尾【附錄．程式註解沿革存查】H-027）
@@ -9594,10 +9522,6 @@ def main_task():
                 #   ★★實測：做多有 A/B/D/E/F 五個條件，★做空只有 A/B 兩個。
                 #   ★★★check_condE_short 與 check_short_eleader 兩函式【早已存在】
                 #     （第一道 EWT 於 5299~5300 行就在用），★只是第三道沒接上。
-                _fut_cond_E_short = check_condE_short(df5) if df5 is not None else False
-                _fut_cond_F_short = check_short_eleader(df5) is not None if df5 is not None else False
-                _fut_cond_E_long = check_condE_long(df5) if df5 is not None else False
-                _fut_cond_F_long = check_buy_eleader(df5) is not None if df5 is not None else False
                 # ✅09022055 第一道、第二道改為【顯式帶入】。
                 #   ★★★若不顯式帶入，會出現「只有空方過第一道、多方卻發買進訊號」的錯誤。
                 #   （沿革見檔尾【附錄．程式註解沿革存查】H-028）
@@ -9636,11 +9560,6 @@ def main_task():
                 _short_1st = _1st_short  # ✅ 已在第一道判斷完成
                 # ✅09022055 _short_2nd 已於第二道統一算好（原本在此重算，且被 continue 擋住）
                 # 第三道做空條件A/B（鏡像多方）
-                _fut_short_A = (h5.iloc[-n5:] >= _gate_upper(bt5.iloc[-n5:], bb5.iloc[-n5:])).any() and rsi_falling and macd_falling   # ✅09170232 P0① 原式：bt5×1.00；改用與多方相同的通道制門檻（主帥 08/27～08/30 核定，ＡＫ１８）
-                _fut_high_mid  = (h5.iloc[-n5:] > bm5.iloc[-n5:]).any()   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-                _fut_low_bot   = (l5.iloc[-n5:] > bb5.iloc[-n5:]).any()   # ✅11171232 近N根＝任1根（主帥 2026/11/17 選乙：「條件B和條件D,是你以前早期就誤解到現在了!我至始至終原意都是乙案的【任1根】才正確。」；Ｃ-285）
-                _fut_macd_exp  = len(mh5) >= n5+1 and all(float(mh5.iloc[-n5-1+j]) < float(mh5.iloc[-n5+j]) for j in range(n5-1))
-                _fut_short_B   = _fut_high_mid and _fut_low_bot and _fut_macd_exp and macd_falling
                 #   ★★而做多有五個（A/B/D_long/E_long/F_long）→ ★★★多空嚴重不對稱。
                 #   ★依 ＡＫ１８ 多空同步，★★補上 D_short/E_short/F_short 三個。
                 #   （沿革見檔尾【附錄．程式註解沿革存查】H-029）
@@ -9692,7 +9611,7 @@ def main_task():
                         # ✅ 方案A：買進訊號發出 → 記錄持倉狀態
                         _futures_is_holding = True
                         _futures_is_short   = False
-                        print(f"  📌 持倉狀態已標記：is_futures_holding=True")
+                        print("  📌 持倉狀態已標記：is_futures_holding=True")
                         _persist_or_alert(True, False, f'5mk買進 {ticker}')  # ✅09022055
 
                 elif (_futures_is_holding and stage_pass(df5, True, entry=False)   # ✅09221651 出場三道 AND
@@ -9731,7 +9650,7 @@ def main_task():
                         # ✅ 方案A：平倉訊號發出 → 清除持倉狀態
                         _futures_is_holding = False
                         _persist_or_alert(False, _futures_is_short, '5mk平倉')  # ✅09022055
-                        print(f"  📌 持倉狀態已清除：is_futures_holding=False")
+                        print("  📌 持倉狀態已清除：is_futures_holding=False")
                 # ✅【做空訊號】三道關卡通過且接近布林上軌，且深夜無空倉
                 # ✅09022055 窗外禁開新空倉（同買進，★出場才是窗外允許的動作）
                 elif (((_fut_short and near_upper) or _fut_short_D) and _entry_allowed   # ✅09170658 近 TOUCH_LOOKBACK_BARS 根碰上軌；✅09170937 條件D 路徑不套碰軌
@@ -9769,7 +9688,7 @@ def main_task():
                         _futures_is_short   = True
                         _futures_is_holding = False   # 做空時清除多倉
                         _persist_or_alert(False, True, f'5mk做空 {ticker}')  # ✅09022055
-                        print(f"  📌 空倉狀態已標記：is_futures_short=True")
+                        print("  📌 空倉狀態已標記：is_futures_short=True")
 
                 # ✅【空倉回補（平空）】RSI↑ AND MACD柱↑ AND 近布林下軌 → 回補平倉
                 elif (_futures_is_short and stage_pass(df5, False, entry=False)   # ✅09221651 出場三道 AND；★取代舊式 RSI↑ MACD柱↑ 近下軌
@@ -9804,7 +9723,7 @@ def main_task():
                         print(f"  {'✅' if _ok else '❌'} {ticker} 平空回補訊號{'已發送' if _ok else '發送失敗'}")
                         _futures_is_short = False
                         _persist_or_alert(_futures_is_holding, False, '5mk平空回補')  # ✅09022055
-                        print(f"  📌 空倉狀態已清除：is_futures_short=False")
+                        print("  📌 空倉狀態已清除：is_futures_short=False")
 
                 else:
                     _pos = '多倉中' if _futures_is_holding else ('空倉中' if _futures_is_short else '空手')
@@ -10082,9 +10001,6 @@ def _run_with_heartbeat(_fn, _label):
 
 
 if __name__ == "__main__":
-    import time
-    from datetime import datetime
-    import pytz  # ✅ 新增：確保引入時區套件
 
     # ✅ 強制鎖定台北時區 (防 VPS 雲端主機時差導致錯過開盤)
     tz = pytz.timezone('Asia/Taipei')
@@ -10107,7 +10023,7 @@ if __name__ == "__main__":
                 print(f'  ⚠️ 台指期K棒累積異常（{str(_ea)[:50]}）')
             time.sleep(3)
             exit()
-        print(f"🚀 條件W 週選擇權做多模式啟動（週二、週四 09:05~11:30；週二15:05~週三11:30／週四15:05~週五11:30）")   # ✅09170232 清冊Ｋ１５：窗尾依 R-12 為 11:30
+        print("🚀 條件W 週選擇權做多模式啟動（週二、週四 09:05~11:30；週二15:05~週三11:30／週四15:05~週五11:30）")   # ✅09170232 清冊Ｋ１５：窗尾依 R-12 為 11:30
         _run_with_heartbeat(scan_condition_w, 'condW')
         try:   # ✅11021823 條件G（Ｃ-213）：與條件W 同一班次、同一迴圈；異常不影響條件W
             scan_condition_g()
@@ -10232,7 +10148,7 @@ if __name__ == "__main__":
                 or (_condj_window() is not None)     # ✅11162133 條件J 時段（✅11170407 週一 08:40～09:14）
             )
             if not in_f:
-                print(f"✅ 條件W時窗與台股日盤均已結束，監控結束")
+                print("✅ 條件W時窗與台股日盤均已結束，監控結束")
                 break
             if TEST_MODE == 'futures' and _condw_current_window() is not None:   # ✅11021802 三版一致（主帥 2026/11/02 18:02）：筆電 'futures' 與雲端 condW 同跑條件W；雲端 5mk 不重跑
                 try:
@@ -10308,7 +10224,7 @@ if __name__ == "__main__":
         market_name = "美股/虛擬幣"
     elif now.weekday() == 5:  # 週六：執行一次台股預篩快取，確保週五若失敗能補跑
         # 確認今天是否已執行過（用 4_notified_today.json 記錄）
-        import json, os
+        import os
         _sat_flag_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '5_saturday_scan.json')
         _today_str = now.strftime('%Y-%m-%d')
         _sat_done = False
