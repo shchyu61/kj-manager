@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12260013'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '12301136'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -4813,7 +4813,7 @@ def scan_stock(ticker, is_holding=False, _mode_label=None):
             _xl = not _is_short_hold
             _g1m, _g1w = _exit_g1_ok(_df_mon, _df_day, _xl), _exit_g1_ok(_df_wk, _df_day, _xl)   # ✅11171232 丁案（Ｃ-283）
             _g1x = _g1m or _g1w
-            _g2x = stage_pass(_df_day, _xl, entry=False) or _daily_aturn_new(_df_day, _xl)   # ✅11171232 新A轉並列（Ｃ-284）
+            _g2x = _exit_d2_ok(_df_day, _xl, ticker + ' ')   # ✅12301136 原判斷（Ｃ-284）＋日K 三個箭頭守則（Ｃ-375）
             if not (_g1x and _g2x):
                 print(f"  🔕 {ticker} 持股出場：第一道（月K OR 週K）={_g1x}、第二道（日K）={_g2x} → 不發")
                 return None
@@ -4837,6 +4837,11 @@ def scan_stock(ticker, is_holding=False, _mode_label=None):
             if not _g3x:
                 print(f"  🔕 {ticker} 持股出場：前兩道成立，第三道（5分K OR 15分K）未成立 → 不發")
                 return None
+            _lv_ok, _lv_txt, _lv_fr = _exit_live_gate(ticker, _g3lbl, _df_mon, _df_wk, _df_day, _g3df, _xl, _has_condd_entry(ticker))   # ✅12301136 台股日盤先用即時價重算（Ｃ-376）；取不到即時價＝交給每 5 分鐘的即時路線
+            if not _lv_ok:
+                return None
+            if _lv_fr:
+                _g3df = _lv_fr['d3']
             _nm3 = '長期+中期出場' if (_g1m and _g1w) else ('長期出場' if _g1m else '中期出場')   # ✅11171232
             print(f"  🔔 {ticker} [{_g3lbl}] {_nm3}（三道 AND 成立）")
             _px3 = float(_g3df['Close'].iloc[-1])
@@ -5387,6 +5392,8 @@ def scan_synthetic_fund(fund_name="安聯月配息基金(合成代標)"):
             _iv, _df3 = _hit
             c_price = float(_df3['Close'].iloc[-1]); r_prev = float(_df3['rsi14'].iloc[-2]); r_now = float(_df3['rsi14'].iloc[-1])
             _tag = 'BUY' if _dir == 'in' else 'SELL'
+            if _dir == 'out' and not _exit_d2_ok(_px('1y', '1d'), True, f'{fund_name} '):   # ✅12301136 第一、二道當天只算一次；寄出場信前重抓日K，三個箭頭任一個往上就不寄（Ｃ-375）
+                print(f"ℹ️ {fund_name}：重抓日K 後第二道未成立 → 不寄出場信"); continue
             _c1 = _claim_alert_firebase(f"FUND_{_tag}_{_iv}_{_cw_bar_ts(_df3)}", _today_f)
             if _c1 is False:
                 print(f"🔕 {fund_name}：同一根K棒（{_tag}）已寄過"); continue
@@ -7715,7 +7722,7 @@ def check_holdings_health():
             _gw = bool(_exit_g1_ok(_iw, _idd, _xl)) if _iw is not None else False
             _hits = []
             if _gm or _gw:
-                if _idd is not None and (stage_pass(_idd, _xl, entry=False) or _daily_aturn_new(_idd, _xl)):   # ✅11171232 新A轉並列（Ｃ-284）
+                if _exit_d2_ok(_idd, _xl, f'{_name} '):   # ✅12301136 原判斷（Ｃ-284）＋日K 三個箭頭守則（Ｃ-375）
                     _cdok = _has_condd_entry(_tk)
                     for _lbl3, _per3 in (('5分K', '5d'), ('15分K', '1mo')):
                         try:
@@ -8025,6 +8032,7 @@ def _period_close_yday(dtf, dday):
 def _exit_g1_ok(dtf, dday, is_long):
     """✅11171232【出場第一道丁案】主帥 2026/11/17 選丁：「週K今天比昨天」——近5根任1根碰上軌（多方；空方碰下軌）
     AND 當根 RSI(5)、RSI(10) 比昨天收盤時往下（空方往上）。前案：09/22 17:00 出場定案表第一道當根 A轉（Ｃ-220）。"""
+    _G1_EVID.pop(id(dtf), None)   # ✅12301136 先清掉同一個記憶體編號留下的舊明細，避免信上「今天比昨天」印到別檔的數字
     try:
         if not EXIT_G1_TODAY_VS_YDAY:
             return bool(stage_pass(dtf, is_long, entry=False))
@@ -8067,7 +8075,217 @@ def _daily_aturn_new(df, is_long):
         return False
 
 
-def _exit_gates(dm, dw, dd, is_long):
+# ══ ✅12301136 出場：日K 三個箭頭守則＋寄信前用即時價重算（主帥 2026/12/30 11:27 第 4 點、11:36 補充；Ｃ-375、Ｃ-376）══
+#   主帥 11:27 第 4 點：「以後【日K】的macd和rsi那3個紅色框線,如果是「紅色箭頭往上」,嚴禁AI再亂叫我出場!!!(不只是大綜,而是1800支台股、美股、基金、虛擬幣、外匯、黃金...比照辦理)」
+#   實例：3147 大綜 12/30 09:33 出場信用的是 09:10～09:15 那根5分K（收盤 341，Yahoo 台股報價晚約 20 分）；當時實際成交 343，高於昨收 342，日K RSI 已往上。
+EXIT_DAILY3_GUARD = True       # 日K 的 OSC、RSI(5)、RSI(10) 任一個還往上 → 做多不出場（空單回補鏡像：任一個還往下 → 不回補）；False＝回滾
+EXIT_LIVE_RECHECK = True       # 台股日盤寄出場信前，用即時價重算三道；False＝回滾（只看晚約 20 分的K棒）
+EXIT_LIVE_MAX_AGE_MIN = 5      # 即時報價的資料時間超過幾分鐘就不採用
+
+
+def _daily3(df):
+    """日K 三個紅色框線：OSC（MACD柱）、RSI(5)、RSI(10) → [(名稱, 前1根, 當根)]"""
+    c = df['Close'].astype(float); h = df['macd_hist']; a = _rsi_n(c, 5); b = _rsi_n(c, 10)
+    return [('OSC', float(h.iloc[-2]), float(h.iloc[-1])), ('RSI(5)', float(a.iloc[-2]), float(a.iloc[-1])), ('RSI(10)', float(b.iloc[-2]), float(b.iloc[-1]))]
+
+
+def _daily3_against(df, is_long):
+    """回傳與出場方向相反的箭頭名稱清單（做多出場＝還往上的；空單回補＝還往下的）；空清單＝沒有相反"""
+    try:
+        return [n for n, p, q in _daily3(df) if ((q > p) if is_long else (q < p))]
+    except Exception:
+        return ['日K 資料不足']
+
+
+def _daily3_txt(df):
+    try:
+        return '、'.join('%s %.2f→%.2f%s' % (n, p, q, '↑' if q > p else ('↓' if q < p else '＝')) for n, p, q in _daily3(df))
+    except Exception:
+        return '資料不足'
+
+
+def _exit_d2_ok(dd, is_long, tag=''):
+    """✅12301136【出場第二道（日K）共用】原判斷（出場三項 OR 新A轉，Ｃ-220、Ｃ-284）成立之後，日K 三個箭頭任一個與出場方向相反 → 不成立。"""
+    if dd is None or not (stage_pass(dd, is_long, entry=False) or _daily_aturn_new(dd, is_long)):
+        return False
+    if EXIT_DAILY3_GUARD:
+        _ag = _daily3_against(dd, is_long)
+        if _ag:
+            print(f"  🚫 {tag}日K {'、'.join(_ag)} 還{'往上' if is_long else '往下'} → {'不叫出場' if is_long else '不叫回補'}（主帥 12/30）：{_daily3_txt(dd)}")
+            return False
+    return True
+
+
+def _tw_live_quote(tk):
+    """✅12301136 台股即時報價：①證交所／櫃買 MIS ②Yahoo 奇摩股市。回傳 dict(px, o, h, l, t, src)；資料時間距今超過 EXIT_LIVE_MAX_AGE_MIN 分鐘不採用；都取不到回 None。"""
+    code = str(tk).split('.')[0]; otc = str(tk).upper().endswith('.TWO'); _tz = pytz.timezone('Asia/Taipei'); _n = _now_tw()
+    import requests as _req
+    def _f(v):
+        if isinstance(v, dict):
+            v = v.get('raw', v.get('fmt'))
+        try:
+            v = float(str(v).replace(',', '').split('_')[0]); return v if v > 0 else None
+        except Exception:
+            return None
+    def _mis():
+        r = _req.get('https://mis.twse.com.tw/stock/api/getStockInfo.jsp', params={'ex_ch': f"{'otc' if otc else 'tse'}_{code}.tw", 'json': '1', 'delay': '0'},
+                     headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://mis.twse.com.tw/stock/index.jsp'}, timeout=6)
+        a = r.json()['msgArray'][0]; px = _f(a.get('z')) or _f(a.get('pz'))
+        if not px:   # 這一刻沒有成交 → 最佳一檔委買、委賣的中間價；漲停鎖住只有委買、跌停鎖住只有委賣
+            b, s = _f(a.get('b')), _f(a.get('a')); px = (b + s) / 2 if (b and s) else (b or s)
+        return dict(px=px, o=_f(a.get('o')), h=_f(a.get('h')), l=_f(a.get('l')), t=_tz.localize(datetime.strptime(a['d'] + a['t'], '%Y%m%d%H:%M:%S')), src='證交所即時')
+    def _yh():
+        r = _req.get(f"https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;symbols={code}.{'TWO' if otc else 'TW'}", headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
+        a = r.json(); a = (a if isinstance(a, list) else a.get('data'))[0]
+        t = pd.Timestamp(a['regularMarketTime']); t = t.tz_localize('UTC') if t.tzinfo is None else t
+        return dict(px=_f(a.get('price')), o=_f(a.get('regularMarketOpen')), h=_f(a.get('regularMarketDayHigh')), l=_f(a.get('regularMarketDayLow')), t=t.tz_convert('Asia/Taipei').to_pydatetime(), src='奇摩股市即時')
+    _why = []
+    for _nm, _fn in (('證交所', _mis), ('奇摩', _yh)):
+        try:
+            q = _fn(); _age = (_n - q['t']).total_seconds() / 60
+            if q['px'] and -2 <= _age <= EXIT_LIVE_MAX_AGE_MIN:
+                _feat('livequote', f"{code} {q['src']} {q['t'].strftime('%H:%M:%S')}")
+                return q
+            _why.append(f"{_nm} 資料時間 {q['t'].strftime('%m/%d %H:%M')} 價 {q['px']}")
+        except Exception as _e:
+            _why.append(f'{_nm} 失敗（{type(_e).__name__} {str(_e)[:40]}）')
+    print(f"  ⚠️ {tk} 即時報價取不到：{'；'.join(_why)}")
+    _feat('livequote', f"{code} 取不到：{'；'.join(_why)[:80]}")
+    return None
+
+
+def _bar_tw(ts):
+    ts = pd.Timestamp(ts); return (ts.tz_localize('UTC') if ts.tzinfo is None else ts).tz_convert('Asia/Taipei')
+
+
+def _frame_with_px(df, kind, px, now, o=None, h=None, l=None):
+    """✅12301136 複製K棒，把「現在這一根」的收盤換成指定價格後重算指標（原資料不動）。kind＝'d'／'w'／'m'／分鐘數；這一根還沒有就補一根。"""
+    if df is None or not px or len(df) < 26:
+        return None
+    d = df[[c for c in ('Open', 'High', 'Low', 'Close', 'Volume') if c in df.columns]].copy(); last = pd.Timestamp(d.index[-1]); ld = last.date(); nd = now.date()
+    if isinstance(kind, int):
+        _slot = pd.Timestamp(now).floor(f'{kind}min'); same = _bar_tw(last) >= _slot
+        key = _slot.tz_convert(last.tzinfo) if last.tzinfo is not None else _slot.tz_convert('UTC').tz_localize(None); o = h = l = None
+    else:
+        same = {'d': ld == nd, 'w': ld.isocalendar()[:2] == nd.isocalendar()[:2], 'm': (ld.year, ld.month) == (nd.year, nd.month)}[kind]
+        key = pd.Timestamp(nd); key = key.tz_localize(last.tzinfo) if last.tzinfo is not None else key
+    if not same:
+        _op = float(o or d['Close'].iloc[-1]); row = {'Open': _op, 'High': max(_op, px), 'Low': min(_op, px), 'Close': px, 'Volume': 0}
+        d = pd.concat([d, pd.DataFrame([{c: row[c] for c in d.columns}], index=[key])])
+    for c in d.columns:
+        d[c] = d[c].astype(float)
+    i = len(d) - 1
+    d.iloc[i, d.columns.get_loc('Close')] = float(px)
+    d.iloc[i, d.columns.get_loc('High')] = max(float(d['High'].iloc[i]), float(px), float(h or px))
+    d.iloc[i, d.columns.get_loc('Low')] = min(float(d['Low'].iloc[i]), float(px), float(l or px))
+    return calc_indicators(d)
+
+
+def _exit_recheck(tk, label, dm, dw, dd, d3, is_long, px, now, src, o=None, h=None, l=None, condd=False):
+    """✅12301136 用指定價格重算出場三道。回傳 (是否仍成立, 說明, 重算後的 frames)。第三道：這一根的 RSI(5)、RSI(10)、MACD柱 仍朝出場方向（碰軌沿用原訊號）；條件D 進場者另可用條件D 出場。"""
+    n3 = 15 if label.startswith('15') else 5
+    m, w, d = (_frame_with_px(x, k, px, now, o, h, l) if k == 'd' else _frame_with_px(x, k, px, now) for x, k in ((dm, 'm'), (dw, 'w'), (dd, 'd')))
+    t = _frame_with_px(d3, n3, px, now)
+    g1, g2, nm = _exit_gates(m, w, d, is_long, tk + ' ')
+    g3 = False
+    if t is not None:
+        x, y = float(t['macd_hist'].iloc[-2]), float(t['macd_hist'].iloc[-1])
+        g3 = bool(_rsi_dir_ok(t, not is_long) and ((y < x) if is_long else (y > x)))
+        if not g3 and condd:
+            try:
+                g3 = bool((check_sell_condD(t) if is_long else check_cover_condD(t))[0])
+            except Exception:
+                g3 = False
+    txt = f"{src} {px:.2f} 重算：第一道{_gate_mark(g1)} 第二道{_gate_mark(g2)} 第三道{_gate_mark(g3)}｜日K {_daily3_txt(d) if d is not None else '資料不足'}"
+    return bool(g1 and g2 and g3), txt, dict(dm=m, dw=w, dd=d, d3=t, nm=nm)
+
+
+_EXIT_WAIT_FILE = os.path.join(__import__('tempfile').gettempdir(), 'kj_exit_wait.json')
+
+
+def _exit_wait(op, key='', val=None):
+    """✅12301136 即時價取不到時的「待重算」清單（同一個雲端工作內有效）。op＝get／set／pop"""
+    import json as _js
+    try:
+        d = _js.load(open(_EXIT_WAIT_FILE, encoding='utf-8'))
+    except Exception:
+        d = {}
+    if op == 'get':
+        return d.get(key)
+    if op == 'set':
+        d[key] = val
+    else:
+        d.pop(key, None)
+    try:
+        _js.dump(d, open(_EXIT_WAIT_FILE, 'w', encoding='utf-8'), ensure_ascii=False)
+    except Exception as _e:
+        print(f'  ⚠️ 待重算清單寫入失敗（{str(_e)[:40]}）')
+    return None
+
+
+def _exit_live_gate(tk, label, dm, dw, dd, d3, is_long, condd=False, wait_key=None):
+    """✅12301136 台股日盤：寄出場信之前用即時價重算。回傳 (可寄, 說明, frames 或 None)。
+    即時價取不到 → 不寄，記下觸發時間（wait_key），等 Yahoo 補到那個時間的真實K棒後由 _exit_wait_ready 重算。非台股或非日盤 → 照舊。"""
+    if not EXIT_LIVE_RECHECK or _tw_day_delay(tk) <= 0:
+        return True, '', None
+    now = _now_tw(); q = _tw_live_quote(tk)
+    if q:
+        ok, txt, fr = _exit_recheck(tk, label, dm, dw, dd, d3, is_long, q['px'], now, f"{q['src']} {q['t'].strftime('%H:%M:%S')}", q['o'], q['h'], q['l'], condd)
+        print(f"  {'✅' if ok else '🚫'} {tk} {label} 寄出場信前重算：{txt} → {'照寄' if ok else '不寄'}")
+        return ok, txt, fr
+    if wait_key and not _exit_wait('get', wait_key):
+        _exit_wait('set', wait_key, {'t': now.isoformat(), 'label': label, 'condd': bool(condd)})
+    print(f"  ⏳ {tk} {label} 即時價取不到 → 先不寄，等 {now.strftime('%H:%M')} 的真實K棒補到（約 {FUT_BAR_TW_DAY_DELAY_MIN} 分）再重算")
+    return False, '即時價取不到', None
+
+
+def _exit_wait_ready(tk, key, dm, dw, dd, d5, d15, is_long):
+    """✅12301136 待重算：Yahoo 已補到觸發當時那根5分K → 用觸發當下的真實價格重算三道。回傳 (label, frames, 說明) 或 None；算過就移出清單。"""
+    w = _exit_wait('get', key)
+    if not w or d5 is None:
+        return None
+    t0 = pd.Timestamp(w['t']); ix = [_bar_tw(x) for x in d5.index]; slot = t0.floor('5min')
+    if ix[-1] < slot + pd.Timedelta(minutes=5):   # 觸發那根5分K還沒走完
+        return None
+    _exit_wait('pop', key)
+    i = max((j for j, x in enumerate(ix) if x <= slot), default=-1)
+    if i < 25:
+        return None
+    px = float(d5['Close'].iloc[i]); today = [j for j in range(i + 1) if ix[j].date() == t0.date()]
+    _o = float(d5['Open'].iloc[today[0]]) if today else None; _h = float(d5['High'].iloc[today].max()) if today else None; _l = float(d5['Low'].iloc[today].min()) if today else None
+    d3 = d5.iloc[:i + 1]
+    if w['label'].startswith('15') and d15 is not None:
+        d3 = d15[[_bar_tw(x) <= slot for x in d15.index]]
+    ddc = dd
+    if dd is not None and pd.Timestamp(dd.index[-1]).date() == t0.date():
+        ddc = dd.iloc[:-1]   # 今天這根改用觸發當時的開高低收重組，不用現在的價格
+    ok, txt, fr = _exit_recheck(tk, w['label'], dm, dw, ddc, d3, is_long, px, t0.to_pydatetime(), f"{t0.strftime('%H:%M')} 真實K棒", _o, _h, _l, w.get('condd', False))
+    print(f"  {'✅' if ok else '🚫'} {tk} {w['label']} 待重算（{t0.strftime('%H:%M')} 觸發）：{txt} → {'補寄' if ok else '不寄，移出清單'}")
+    return (w['label'], fr, txt) if ok else None
+
+
+def _bar_time_line(tk, df, live_txt=''):
+    """信件列出訊號K棒的時間；台股日盤註明 Yahoo 延遲"""
+    try:
+        t = _bar_tw(df.index[-1]); dly = _tw_day_delay(tk)
+        return f"・訊號K棒：{t.strftime('%m/%d %H:%M')} 起" + ('（已換成現在的價格）' if live_txt else (f"（Yahoo 台股報價晚約 {dly} 分）" if dly else '')) + '\n'
+    except Exception:
+        return ''
+
+
+def _mkt_ref_line(mk):
+    """出場信附大盤日K 三個箭頭，只供參考、不決定寄不寄（守門員只管進場，主帥 09/18 02:05）"""
+    ix = {'台股': ('^TWII', '加權指數'), '美股': ('^DJI', '道瓊')}.get(mk)
+    if not ix:
+        return ''
+    try:
+        d = get_stock_data(ix[0], period='1y', interval='1d'); d = calc_indicators(d) if d is not None and len(d) >= 30 else None
+        return f"・大盤日K（{ix[1]}；只供參考，不決定寄不寄）：{_daily3_txt(d)}\n" if d is not None else ''
+    except Exception:
+        return ''
+
+
+def _exit_gates(dm, dw, dd, is_long, tag=''):
     """✅09220640【出場三道 AND】做多平倉／做空回補的第一道與第二道（第三道在 _intraday_third_gate）。
     ・主帥 2026/09/19 10:47 b：「a點的規定，同時套用在【第一道】and【第二道】and【第三道】（不是「or」）」
     ・★★為何是 AND（主帥 09/18 02:34 d、e 要求在旁備註）：早期第一道＝月K、第二道＝週K，寫 or；
@@ -8077,7 +8295,7 @@ def _exit_gates(dm, dw, dd, is_long):
     回傳 (第一道成立, 第二道成立, 路線名稱)"""
     m = _exit_g1_ok(dm, dd, is_long) if dm is not None else False   # ✅11171232 丁案（Ｃ-283）
     w = _exit_g1_ok(dw, dd, is_long) if dw is not None else False
-    d = (stage_pass(dd, is_long, entry=False) or _daily_aturn_new(dd, is_long)) if dd is not None else False   # ✅11171232 新A轉並列（Ｃ-284）
+    d = _exit_d2_ok(dd, is_long, tag)   # ✅12301136 原判斷（Ｃ-284）＋日K 三個箭頭守則（Ｃ-375）
     nm = '長期+中期出場' if (m and w) else ('長期出場' if m else ('中期出場' if w else ''))
     return (m or w), d, nm
 
@@ -8288,7 +8506,7 @@ def _band_pos(df):
         return '資料不足'
 
 
-def _intraday_body(tk, label, sig, name, df, gates, routes, is_long_sig, now_str, stage1_txt='', pos_long=None, pos_frames=None):
+def _intraday_body(tk, label, sig, name, df, gates, routes, is_long_sig, now_str, stage1_txt='', pos_long=None, pos_frames=None, live_txt='', mk=''):
     """✅09180924【通知信改寫】首行寫清楚多空與動作，碰軌寫明上下軌與第幾根、V轉或A轉，關卡以✅／✗ 表示。"""
     _band, _hit, _turn = _touch_detail(df, is_long_sig)
     _px = float(df['Close'].iloc[-1])
@@ -8321,6 +8539,11 @@ def _intraday_body(tk, label, sig, name, df, gates, routes, is_long_sig, now_str
                if pos_frames else "")   # ✅09220443 主帥 09/22 04:43 g：月K／週K 當根靠近上軌還是下軌
             + (f"・第一道明細（出場；資料＝程式實算，可與 eLeader 對照）：{_gate_evid(pos_frames[0], '月K', sig == 'close')}｜{_gate_evid(pos_frames[1], '週K', sig == 'close')}\n"
                if (pos_frames and sig in ('close', 'cover')) else "")   # ✅11041640 主帥 2026/11/04 15:32 第 4 點（Ｃ-223）
+            + (f"・第二道明細（日K；OSC、RSI(5)、RSI(10) 任一個還{'往上' if sig == 'close' else '往下'}就不寄）：{_gate_evid(pos_frames[2], '日K', sig == 'close').split('｜')[0]}｜{_daily3_txt(pos_frames[2])}\n"
+               if (pos_frames and len(pos_frames) > 2 and pos_frames[2] is not None and sig in ('close', 'cover')) else "")   # ✅12301136 主帥 2026/12/30 第 4 點（Ｃ-375）
+            + (f"・寄信前重算：{live_txt.split('｜日K')[0]}\n" if live_txt else "")   # ✅12301136（Ｃ-376）
+            + (_mkt_ref_line(mk) if sig in ('close', 'cover') else "")
+            + _bar_time_line(tk, df, live_txt)
             + f"・時間：{now_str}")
 
 
@@ -8340,10 +8563,12 @@ def _intraday_emit(codes, real, key5, frames, long_set, short_set, title, cat=No
         gates = _intraday_route_gates(frames['dm'].get(tk), frames['dw'].get(tk), frames['dd'].get(tk), frames['d60'].get(tk), frames['d30'].get(tk))   # ✅09171354 兩條路線
         is_short = c in short_set
         is_long = (c in long_set) and not is_short
-        for label, df in (('5分K', df5), ('15分K', frames['d15'].get(tk))):
+        _xd = (frames['dm'].get(tk), frames['dw'].get(tk), frames['dd'].get(tk)); _wk = f"{_day}_{c}_{'close' if is_long else 'cover'}"   # ✅12301136
+        _wr = _exit_wait_ready(tk, _wk, *_xd, df5, frames['d15'].get(tk), is_long) if (is_long or is_short) else None   # ✅12301136 即時價取不到而暫緩的，補到真實K棒後重算（Ｃ-376）
+        for label, df, _wx in ([(_wr[0], _wr[1]['d3'], _wr)] if _wr else []) + [('5分K', df5, None), ('15分K', frames['d15'].get(tk), None)]:
             if df is None:
                 continue
-            sig, routes = _intraday_merge(df, gates, is_long, is_short)   # ✅09171354 兩條路線合併成一封
+            sig, routes = (('close' if is_long else 'cover'), []) if _wx else _intraday_merge(df, gates, is_long, is_short)   # ✅09171354 兩條路線合併成一封
             # ✅09232204【即時路線補條件D 出場A／B】09/23 15:03 主帥要求全面查衝突時查出：全市場與持股健檢皆有、即時路線沒有 → 三條路徑不一致。
             #   ★條件D 進場的持股，第三道另可用條件D 出場A／B；★★仍須通過下方出場三道的第一道 AND 第二道（與全市場一致）
             if not sig and (is_long or is_short) and _has_condd_entry(tk):
@@ -8358,16 +8583,27 @@ def _intraday_emit(codes, real, key5, frames, long_set, short_set, title, cat=No
                 continue
             _stage1_txt = ''
             _gdisp = gates
+            _xf, _lvt = _xd, ''   # ✅12301136
             if sig in ('close', 'cover'):
                 # ✅09220640【出場三道 AND】主帥 09/19 10:47 b「第一道 and 第二道 and 第三道（不是 or）」；
                 #   09/18 02:05 b「自始自終都強調要第一道（長週期達標），我才會進入到第二道或第三道」。
                 #   ★取代：09190152「只看週K 近5根碰軌」出場前提、09220443「第一道 或 第二道」（皆廢止）。
                 #   ★★第三道已由 _intraday_third_gate 以 stage_pass(entry=False) 判定；此處補上第一道 AND 第二道。
                 _is_l = (sig == 'close')
-                _x1, _x2, _xnm = _exit_gates(frames['dm'].get(tk), frames['dw'].get(tk), frames['dd'].get(tk), _is_l)
+                if _wx:
+                    _x1, _x2, _xnm, _lvt = True, True, _wx[1]['nm'], _wx[2]; _xf = (_wx[1]['dm'], _wx[1]['dw'], _wx[1]['dd'])
+                else:
+                    _x1, _x2, _xnm = _exit_gates(*_xd, _is_l, tk + ' ')
                 if not (_x1 and _x2):
                     print(f"  🛑 {tk} {label} {sig}：出場三道未齊（第一道 月K OR 週K={_x1}、第二道 日K={_x2}）→ 不寄")
                     continue
+                if not _wx:   # ✅12301136 台股日盤：寄出場信之前用即時價重算三道（Ｃ-376）
+                    _lv_ok, _lvt, _lv_fr = _exit_live_gate(tk, label, *_xd, df, _is_l, _has_condd_entry(tk), _wk)
+                    if not _lv_ok:
+                        continue
+                    if _lv_fr:
+                        df = _lv_fr['d3']; _xf = (_lv_fr['dm'], _lv_fr['dw'], _lv_fr['dd']); _xnm = _lv_fr['nm'] or _xnm
+                    _exit_wait('pop', _wk)
                 routes = [_xnm]
                 _gdisp = dict(gates)
                 _gdisp['L'] = ((gates['L'][0], _x1, gates['L'][2], _x2) if _is_l else (_x1, gates['L'][1], _x2, gates['L'][3]))
@@ -8418,13 +8654,13 @@ def _intraday_emit(codes, real, key5, frames, long_set, short_set, title, cat=No
                 if sig in ('close', 'cover'):
                     pass   # 出場：占用當日額度，但★不併入合併信，往下走單獨即時寄出
                 if sig in ('buy', 'buyD', 'sell', 'sellD'):
-                    _merge_buf.append(_intraday_body(tk, label, sig, name, df, _gdisp, routes, _band_long, _now, _stage1_txt, _is_long_sig, (frames['dm'].get(tk), frames['dw'].get(tk))))
+                    _merge_buf.append(_intraday_body(tk, label, sig, name, df, _gdisp, routes, _band_long, _now, _stage1_txt, _is_long_sig, _xf, _lvt, _mk))
                     _merge_pos.append((c, 'long' if sig in ('buy', 'buyD') else 'short', float(df['Close'].iloc[-1])))
                     print(f'  📥 每日一封：{tk} {label} {name} 併入本輪合併信')
                     if _sig_head[0] is None:
                         _sig_head[0] = (icon, name)
                     continue
-            body = "☁️【雲端】" + _intraday_body(tk, label, sig, name, df, _gdisp, routes, _band_long, _now, _stage1_txt, _is_long_sig, (frames['dm'].get(tk), frames['dw'].get(tk)))
+            body = "☁️【雲端】" + _intraday_body(tk, label, sig, name, df, _gdisp, routes, _band_long, _now, _stage1_txt, _is_long_sig, _xf, _lvt, _mk)
             _rt = ('【' + '＋'.join(routes) + '】') if routes else ''
             _u2030 = bool(US_EXIT_MAIL_AT_2030 and sig in ('close', 'cover') and _mk == '美股')   # ✅11170652 美股持股出場：睡眠時段觸發 → 下一個 20:30 寄（Ｃ-267）
             _ok = send_gmail(f"☁️【雲端】{icon}{_rt}{title}{label}{name} {tk}{(' ' + _cn_name(tk)) if _cn_name(tk) else ''} - {_now}", body, urgent=(not _u2030), kind=('晚間2030' if _u2030 else '一般'), dkey=f'usexit_{c}_{sig}')

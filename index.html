@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12260253</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12301136</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -1993,8 +1993,8 @@
                             _sigType==='bear_exit'  ? 'text-blue-400' : (isHolding ? 'text-slate-400' : textSub)}">${
                             _sigType==='bull_enter' ? `⭐ ${_hzLabel(result)}做多進場` :
                             _sigType==='bear_enter' ? `▼ ${_hzLabel(result)}做空進場` :
-                            _sigType==='bull_exit'  ? `🔔 ${_hzLabel(result)}做多出場` :
-                            _sigType==='bear_exit'  ? `▲ ${_hzLabel(result)}做空出場` : noSignalText}</div>
+                            _sigType==='bull_exit'  ? `🔔 ${_hzLabel(result)}做多出場${result.late_note || ''}` :
+                            _sigType==='bear_exit'  ? `▲ ${_hzLabel(result)}做空出場${result.late_note || ''}` : noSignalText}</div>
                     </div>
                 </div>
                 <!-- 第二行：RSI ＋ 布林（✅11042320 機密：只管理員看得到；Ｃ-228）-->
@@ -2454,7 +2454,9 @@
                 week_k_s: `持股出場三道 ${_ok(_sd.x1L)}${_ok(_sd.x2L)}${_ok(_sd.x3L)}｜空單回補三道 ${_ok(_sd.x1S)}${_ok(_sd.x2S)}${_ok(_sd.x3S)}`,
                 day_k_s:  `做空三道 ${_ok(_sd.g1S)}${_ok(_sd.g2S)}${_ok(_sd.g3S)}`
             } : null;
+            const _tL = new Date(Date.now() + 288e5), _mL = _tL.getUTCHours() * 60 + _tL.getUTCMinutes();   // ✅12301136（Ｃ-376）台股日盤的 Yahoo 報價晚約 20 分；寄信前由雲端、筆電用即時價重算
             const result = {
+                late_note: (_isTW2 && (_sd.exitLong || _sd.exitShort) && _tL.getUTCDay() >= 1 && _tL.getUTCDay() <= 5 && _mL >= 540 && _mL <= 830) ? '（報價晚約20分）' : '',
                 price: price.toFixed(2),
                 rsi: Math.round(rsiNow * 10) / 10,
                 rsi_trend, boll_position, buy_signal, sell_signal, conditions,
@@ -3177,13 +3179,20 @@
               return pos && now >= 4 && prev === 5;
             } catch (e) { return false; }
           }
-          root.kjCore = { KJ_TOUCH_N, KJ_BOLL_DDOF, kjEMA, kjMACD, kjRSI, kjBoll, kjIndicators, kjGateUpper, kjGateLower, kjTouchOk, kjOscPreOk, kjTurnOk, kjBodyOk, kjStagePass, kjCondH, kjRsiDir, kjCondDLong, kjCondDShort, kjExitG1, kjDailyATurnNew };
+          // ✅12301136 日K 三個箭頭守則（Ｃ-375；雲端 _daily3_against 逐式移植）：OSC、RSI(5)、RSI(10) 任一個與出場方向相反 → 第二道不成立（主帥 2026/12/30 第 4 點）
+          function kjDaily3Against(df, isLong) {
+            try {
+              const E = (a, k) => a[a.length - k], c = df.Close, S = [['OSC', df.macd_hist], ['RSI(5)', kjRsi(c, 5)], ['RSI(10)', kjRsi(c, 10)]];
+              return S.filter(x => { const p = E(x[1], 2), q = E(x[1], 1); return isLong ? q > p : q < p; }).map(x => x[0]);
+            } catch (e) { return ['日K 資料不足']; }
+          }
+          root.kjCore = { kjDaily3Against, KJ_TOUCH_N, KJ_BOLL_DDOF, kjEMA, kjMACD, kjRSI, kjBoll, kjIndicators, kjGateUpper, kjGateLower, kjTouchOk, kjOscPreOk, kjTurnOk, kjBodyOk, kjStagePass, kjCondH, kjRsiDir, kjCondDLong, kjCondDShort, kjExitG1, kjDailyATurnNew };
         })(typeof window !== 'undefined' ? window : globalThis);
 
         // ✅09271755 網頁與雲端共用門檻常數（雲端 BUY_BOLL_TOLERANCE＝1.02、SELL_BOLL_TOLERANCE＝0.98、BAND_NEAR_RATIO＝0.25、BUY_RSI_MIN＝35、SHORT_RSI_MAX＝65）
         //   ★原網頁用 1.03／1.00，與雲端不一致（四版一致，Ｃ-04；主帥 09/27 15:57「A和C同意」）
         window.KJ_CFG = { tolL: 1.02, tolU: 0.98, ratio: 0.25 };
-        window.EXIT_G1_TODAY_VS_YDAY = true; window.DAILY_ATURN_NEW_DEF = true;   // ✅11171232 回滾開關（同雲端；Ｃ-283、Ｃ-284）
+        window.EXIT_G1_TODAY_VS_YDAY = true; window.DAILY_ATURN_NEW_DEF = true; window.EXIT_DAILY3_GUARD = true;   // ✅12301136 日K 三個箭頭守則（Ｃ-375）； ✅11171232 回滾開關（同雲端；Ｃ-283、Ｃ-284）
         window.KJ_RSI_BUY = 35; window.KJ_RSI_SHORT = 65;
         // ══════════════════════════════════════════════════════════════
         // ✅09191203【三道統一判斷 stagePass】主帥 2026/09/19 09:43「乙的加強版」、10:15~11:08 逐項定義
@@ -3732,6 +3741,7 @@ ${_useTx ? '' : `— 反向（${_isCall ? 'buy PUT' : 'buy CALL'}）履約價參
                  o.x3L = S(d5, true, false) || S(d15, true, false);
                 o.x1S = window.EXIT_G1_TODAY_VS_YDAY === false ? S(dfI, false, false) : K.kjExitG1(dfI, dfD, false, C); o.x2S = S(dfD, false, false) || (window.DAILY_ATURN_NEW_DEF !== false && K.kjDailyATurnNew(dfD, false));
                  o.x3S = S(d5, false, false) || S(d15, false, false);
+                if (window.EXIT_DAILY3_GUARD !== false && dfD) { o.x2L = o.x2L && !K.kjDaily3Against(dfD, true).length; o.x2S = o.x2S && !K.kjDaily3Against(dfD, false).length; }   // ✅12301136（Ｃ-375）
                 o.buy = o.g1L && o.g2L && o.g3L && !!mktOk;
                 o.short = !o.g1L && o.g1S && o.g2S && o.g3S;
                 o.exitLong = o.x1L && o.x2L && o.x3L; o.exitShort = o.x1S && o.x2S && o.x3S;
