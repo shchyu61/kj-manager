@@ -266,7 +266,7 @@
                 <span class="font-black text-lg tracking-tight">科蓁<span class="text-blue-600 uppercase">股票PRO</span>智能理財管家</span>
             </div>
             <div class="flex items-center gap-2">
-                <span class="text-[11px] font-black text-slate-300 tracking-widest">v12301136</span>
+                <span class="text-[11px] font-black text-slate-300 tracking-widest">v01020716</span>
                 <span id="cloud-hb" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <span id="tw-scan-st" class="text-[11px] font-bold tracking-wide" style="color:#94a3b8"></span>
                 <button id="btn-logout" class="hide text-[12px] font-black text-slate-400 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-50 transition-all">登出</button>
@@ -3157,7 +3157,9 @@
           //   網頁資料無時間戳：以「今天開盤＝本週期開盤」判定今天是本週期第一個交易日（是 → 比上一根；否 → 當根收盤換成昨天日K 收盤）。
           function kjExitG1(dfI, dfD, isLong, cfg) {
             try {
-              if (!dfI || dfI.Close.length < 25) return false; if (!dfD || dfD.Close.length < 2) return kjStagePass(dfI, isLong, false, cfg);   // ✅11171232 取不到日K → 退回舊規則
+              // ✅01020716（Ｃ-384）①一般：碰軌＋MACD柱、RSI(5)、RSI(10) 三個箭頭都往出場方向 ②起跌點：只在日K 符合新A轉定義時才改看「今天比昨天」（主帥 2026/09/22 17:00、11/17 11:57、2027/01/02 05:27）
+              if (!dfI || dfI.Close.length < 25) return false; if (kjStagePass(dfI, isLong, false, cfg)) return true;
+              if (!dfD || dfD.Close.length < 2 || !kjDailyATurnNew(dfD, isLong)) return false;
               if (!kjTouchOk(dfI, !isLong, cfg)) return false;
               const nI = dfI.Close.length, nD = dfD.Close.length, c = dfI.Close.slice();
               const first = Math.abs(dfD.Open[nD - 1] - dfI.Open[nI - 1]) <= 1e-9 * Math.max(1, Math.abs(dfI.Open[nI - 1]));
@@ -3192,7 +3194,7 @@
         // ✅09271755 網頁與雲端共用門檻常數（雲端 BUY_BOLL_TOLERANCE＝1.02、SELL_BOLL_TOLERANCE＝0.98、BAND_NEAR_RATIO＝0.25、BUY_RSI_MIN＝35、SHORT_RSI_MAX＝65）
         //   ★原網頁用 1.03／1.00，與雲端不一致（四版一致，Ｃ-04；主帥 09/27 15:57「A和C同意」）
         window.KJ_CFG = { tolL: 1.02, tolU: 0.98, ratio: 0.25 };
-        window.EXIT_G1_TODAY_VS_YDAY = true; window.DAILY_ATURN_NEW_DEF = true; window.EXIT_DAILY3_GUARD = true;   // ✅12301136 日K 三個箭頭守則（Ｃ-375）； ✅11171232 回滾開關（同雲端；Ｃ-283、Ｃ-284）
+        window.EXIT_G1_TODAY_VS_YDAY = false; window.DAILY_ATURN_NEW_DEF = true; window.EXIT_DAILY3_GUARD = true;   // ✅12301136 日K 三個箭頭守則（Ｃ-375）； ✅11171232 回滾開關（同雲端；Ｃ-283、Ｃ-284）
         window.KJ_RSI_BUY = 35; window.KJ_RSI_SHORT = 65;
         // ══════════════════════════════════════════════════════════════
         // ✅09191203【三道統一判斷 stagePass】主帥 2026/09/19 09:43「乙的加強版」、10:15~11:08 逐項定義

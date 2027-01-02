@@ -1,6 +1,6 @@
 # ══════════════════════════════════════════════════════════════
 
-SCRIPT_VERSION = '12301136'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
+SCRIPT_VERSION = '01020716'   # ✅ 鐵律V2：全檔唯一版本識別處，須＝檔名時間戳（本行自07040032起連續4次交付漏改，08031637 由交付前自檢腳本揪出並根治）
 # ============================================================
 # 專案：Python股票週K布林RSI+Gmail推播自動通知　★★★【雲端版（GitHub Actions）】   ✅09271746 標示更正（原誤寫本機版）
 # ══════════════════════════════════════════════════════════════
@@ -1180,6 +1180,8 @@ def _holiday_eve_notify(now=None):
     try:
         from datetime import timedelta as _td
         _n = now or _now_tw(); _tm = _n + _td(days=1); _W = '一二三四五六日'
+        if not _in_dinner_window(_n):   # ✅01020716（Ｃ-385）20:32 班被延到隔天 03:11 時不寄；由每 5 分鐘的即時路線在 20:35～21:00 補寄
+            print('📅 休市前一晚提醒：現在 %s 不在 18:00～21:00，不寄' % _n.strftime('%H:%M')); return []
         if _tm.weekday() >= 5:
             print('📅 休市前一晚提醒：明天是週末固定假日，不另通知'); return []
         _k = _tm.strftime('%Y-%m-%d'); _hit = []
@@ -1227,7 +1229,7 @@ def _holiday_eve_notify(now=None):
         for _nm in ('台股', '美股'):
             if _nm not in _mk:
                 _body.append('・%s：照常交易' % _nm)
-        _body += ['', '（週六、週日固定假日不另通知；颱風等臨時休市不在休市表內）']
+        _body += ['', '休市當天，筆電和雲端的排程會自動略過，不掃描、不寄信，不是程式異常。', '（週六、週日固定假日不另通知；颱風等臨時休市不在休市表內）']   # ✅01020716 併入原 12:00 班的休市預告（Ｃ-385）
         send_gmail('☁️【雲端】' + _sub, '\n'.join(_body), urgent=True)
         print('✅ 休市前一晚提醒已寄出：' + _sub)
         return [h[0] for h in _hit]
@@ -1246,41 +1248,7 @@ def _us_holiday_name(_d):
     return US_MARKET_HOLIDAYS.get(_d.strftime('%Y-%m-%d'), '')
 
 
-def _holiday_preview_notice(_t):
-    """✅10100148【休市預告】主帥 2026/10/10 01:53：「請增加提早提醒該時段是台股或美股因國定假日休市的提醒功能」（時點由 AI 決定）。
-    ・時點：休市前一個台股交易日的 12:00 台股掃描班（只由搶到佔位的那一台執行，筆電與雲端不會各寄一封）。
-    ・範圍：明天起到下一個台股交易日前之台股休市日；今晚起到下一個台股交易日前一晚之美股休市日。相鄰兩交易日之範圍不重疊，每個休市日只預告一次。"""
-    try:
-        from datetime import timedelta as _tdl
-        if _t.weekday() > 4 or _tw_holiday_name(_t):
-            return
-        _d0 = _t.date(); _nx = _d0 + _tdl(days=1)
-        while _nx.weekday() > 4 or _tw_holiday_name(_nx):
-            _nx += _tdl(days=1)
-        _wk = '一二三四五六日'; _tw = []; _us = []; _d = _d0
-        while _d < _nx:
-            if _d.weekday() <= 4:
-                if _d > _d0 and _tw_holiday_name(_d):
-                    _tw.append('%s（%s）%s' % (_d.strftime('%m/%d'), _wk[_d.weekday()], _tw_holiday_name(_d)))
-                if _us_holiday_name(_d):
-                    _us.append('%s（%s）%s' % (_d.strftime('%m/%d'), _wk[_d.weekday()], _us_holiday_name(_d)))
-            _d += _tdl(days=1)
-        if not (_tw or _us):
-            return
-        _f = lambda _x: ('、'.join(_x) if len(_x) <= 2 else '%s 起共 %d 天' % (_x[0], len(_x)))
-        _s = '📅【休市預告】' + '；'.join(([('台股 ' + _f(_tw))] if _tw else []) + ([('美股 ' + _f(_us))] if _us else []))
-        _b = '以下日期依官方休市日表休市（不是程式異常）：\n'
-        if _tw:
-            _b += '・台股（含期貨、週選擇權）：' + '、'.join(_tw) + '\n　當天筆電排程仍會在背景觸發，程式判定休市後立即結束；12:00 台股掃描、週選擇權與期貨 5分K 皆略過，不寄信。\n'
-        if _us:
-            _b += '・美股：' + '、'.join(_us) + '\n　當晚 22:35 美股掃描略過，不寄信。\n'
-        _b += '下一個台股交易日：%s（%s）。\n' % (_nx.strftime('%m/%d'), _wk[_nx.weekday()])
-        _b += '資料來源：臺灣證券交易所 115 年度市場開休市日期表；NYSE 2026～2028 休市公告。本信只在休市前一個台股交易日的 12:00 班寄出一次。'
-        print('  ' + _s)
-        send_gmail(_s, _b)
-    except Exception as _e:
-        print(f'  ⚠️ 休市預告失敗（{str(_e)[:40]}）')
-
+# ✅01020716 原 12:00 班的休市預告信已併入休市前一晚提醒，一個休市日只寄一封（Ｃ-385；前案 Ｃ-146、Ｃ-241）
 
 _TW_CLOSED_CACHE = {'date': None, 'closed': None}
 
@@ -2722,7 +2690,7 @@ def flush_pending_notify():
     _left, _n = [], 0
     _nowkey = datetime.now(pytz.timezone('Asia/Taipei')).strftime('%Y-%m-%d %H:%M')
     for _it in _items:
-        if _it.get('not_before') and _it['not_before'] > _nowkey:   # ✅11170652 晚間2030 類：還沒到 20:30，先留著
+        if (_it.get('not_before') and _it['not_before'] > _nowkey) or (not _is_trade_mail(_it.get('subject', '')) and not _in_dinner_window()):   # ✅11170652 晚間2030 類：還沒到 20:30，先留著；✅01020716 非進出場信只在 18:00～21:00 寄（Ｃ-385）
             _left.append(_it); continue
         if send_gmail(_it.get('subject', '（補寄）'), _it.get('body', ''), urgent=True):
             _n += 1
@@ -2743,7 +2711,24 @@ def _next_2030(_now=None):
         _d = _d + timedelta(days=1)
     return _d
 
-def _queue_2030(subject, body, dkey=None, _now=None):
+import re as _re117
+_TRADE_SUBJ = _re117.compile(r'買進|做空|平倉|回補|出場|進場|條件[A-Z]|期貨|週選|CALL|PUT', _re117.I)
+_INFO_SUBJ = _re117.compile(r'健檢|位階提醒|非進出場|休市|預篩清單|負荷哨兵|廟|武德宮|掃描延到|暫存通知彙整')
+_DAY_OK_SUBJ = _re117.compile(r'掃描延到')   # 當天中午就要看才有用的狀態提醒：白天可寄、睡眠時段不寄
+DINNER_WINDOW_HHMM = ((18, 0), (21, 0))   # ✅01020716 非進出場通知只在這段時間寄（主帥 2027/01/02 05:27 第 3 點 b；最早：2026/08/30 08:57；Ｃ-385）
+
+
+def _in_dinner_window(_now=None):
+    _t = _now or _now_tw(); _m = _t.hour * 60 + _t.minute; (_a, _b), (_c, _d) = DINNER_WINDOW_HHMM
+    return _a * 60 + _b <= _m <= _c * 60 + _d
+
+
+def _is_trade_mail(subject):
+    """主旨是不是進場、出場訊號；健檢、位階、休市、廟宇、系統提醒都不是"""
+    return bool(_TRADE_SUBJ.search(subject)) and not _INFO_SUBJ.search(subject)
+
+
+def _queue_2030(subject, body, dkey=None, _now=None, why='睡眠時段不即時寄'):
     """✅11170652 把『晚間2030』類通知存入待補寄清單（雲端＝Firestore、本機＝檔案；程式結束不會消失），
     到 not_before（下一個 20:30）之後第一次非睡眠時段執行才寄。同一標的、同一個 20:30 只留最新一封。存檔失敗回傳 False（呼叫端改為立即寄，不漏寄）。"""
     _t = _now or datetime.now(pytz.timezone('Asia/Taipei'))
@@ -2753,7 +2738,7 @@ def _queue_2030(subject, body, dkey=None, _now=None):
     _its = [_x for _x in _pending_load()
             if not (_x.get('kind') == '晚間2030' and _x.get('dkey') == _key and _x.get('not_before') == _nb)]
     _its.append({'subject': subject + f'（20:30 寄發｜觸發 {_trig}）',   # ✅11182317 標的在前、寄發註記移到最後（主帥 11/18；Ｃ-291）
-                 'body': f'【本信於 {_trig} 觸發；睡眠時段不即時寄，延到 {_nb[5:]} 寄發（主帥 2026/11/15 指示）】\n' + body,
+                 'body': f'【本信於 {_trig} 觸發；{why}，延到 {_nb[5:]} 寄發】\n' + body,
                  'kind': '晚間2030', 'dkey': _key, 'not_before': _nb, 'queued_at': _t.strftime('%Y-%m-%d %H:%M')})
     _ok = _pending_save(_its)
     print(f"  🌙 睡眠時段，【晚間2030】通知存入待寄清單（{'成功' if _ok else '失敗→改為立即寄'}），{_nb} 之後寄出")
@@ -2772,6 +2757,12 @@ def send_gmail(subject, body, urgent=False, kind='一般', dkey=None):
     subject = _delay_rev_subject(subject, body)   # ✅12050846 Ｃ-295 延遲反向建議寫進主旨（寄信入口統一攔截）
     _kind = '急迫' if urgent else (kind if kind in NOTIFY_KINDS else '一般')
     _shown = subject if os.environ.get('DEBUG_LOG') == '1' else '（主旨不印入公開執行紀錄；DEBUG_LOG=1 才印）'
+    # ✅01020716（Ｃ-385）不是進場、出場訊號的信，只在 18:00～21:00 寄；標成急迫也一樣（休市信 2026/12/31 03:11 因標急迫而在半夜寄出）
+    if kind != '晚間2030' and '【測試】' not in subject and not _is_trade_mail(subject) and not _in_dinner_window() and (_in_quiet_hours() or not _DAY_OK_SUBJ.search(subject)):
+        if _queue_2030(subject, body, dkey, why='不是進出場訊號，只在 18:00～21:00 寄'):
+            return True
+        if _in_quiet_hours():
+            print('  🌙 待寄清單存入失敗，但現在是睡眠時段 → 仍不寄'); return False
     if _kind == '晚間2030':   # ✅11170652 睡眠時段 → 存入待寄清單，下一個 20:30 寄（Ｃ-267）
         if _in_quiet_hours() and _queue_2030(subject, body, dkey):
             return True
@@ -8009,7 +8000,7 @@ def _gate_one(fn_pre, fn_e, fn_el, df, within):
 
 
 # ══ ✅11171232 出場第一道丁案、日K 新A轉並列（主帥 2026/11/17 11:57 第 2 點 c、e、f；12:0x 選丁、選甲；Ｃ-283、Ｃ-284）══
-EXIT_G1_TODAY_VS_YDAY = True   # ✅11171232 出場第一道（月K／週K）：近5根任1根碰上軌＋當根 RSI(5)、RSI(10) 比昨天收盤時往下（False＝回 stage_pass(entry=False)）
+EXIT_G1_TODAY_VS_YDAY = False   # ✅01020716（Ｃ-384）丁案停用：第一道恢復主帥原定案，月K 或 週K 的 MACD柱、RSI(5)、RSI(10) 三個箭頭都要往出場方向（主帥 2027/01/02 05:27 第 4 點 b）
 DAILY_ATURN_NEW_DEF = True     # ✅11171232 日K 出場新A轉定義與現行並列（False＝只用現行 stage_pass(entry=False)）
 _G1_EVID = {}
 
@@ -8030,28 +8021,56 @@ def _period_close_yday(dtf, dday):
         return None
 
 def _exit_g1_ok(dtf, dday, is_long):
-    """✅11171232【出場第一道丁案】主帥 2026/11/17 選丁：「週K今天比昨天」——近5根任1根碰上軌（多方；空方碰下軌）
-    AND 當根 RSI(5)、RSI(10) 比昨天收盤時往下（空方往上）。前案：09/22 17:00 出場定案表第一道當根 A轉（Ｃ-220）。"""
-    _G1_EVID.pop(id(dtf), None)   # ✅12301136 先清掉同一個記憶體編號留下的舊明細，避免信上「今天比昨天」印到別檔的數字
+    """【出場第一道】月K 或 週K，同一個週期要全部成立（✅01020716 照主帥原定案修正；Ｃ-384）：
+    近5根任1根碰上軌 AND 當根 MACD柱、RSI(5)、RSI(10) 三個箭頭都往下（比前1根）；月K、週K 有一個週期全部成立就算過。空單回補鏡像。
+    主帥原話：2026/09/22 17:00 出場定案表、11/03 19:59 第 2 點 d（最早）；2027/01/02 05:27 第 4 點 b（最新）：「我無法允許你第一道都還沒符合條件,竟然只用第二道的日K…」
+    ★11171232 丁案「今天比昨天，不看 MACD柱」停用（EXIT_G1_TODAY_VS_YDAY＝False）：O 2026/12/30 22:30 月K、週K 的 MACD柱都還往上，卻因丁案寄出出場信。"""
+    _G1_EVID.pop(id(dtf), None)   # ✅12301136 先清掉同一個記憶體編號留下的舊明細
     try:
-        if not EXIT_G1_TODAY_VS_YDAY:
-            return bool(stage_pass(dtf, is_long, entry=False))
         if dtf is None or len(dtf) < 25 or 'boll_top20' not in dtf.columns:
             return False
-        if not _touch_ok(dtf, not is_long):
+        if stage_pass(dtf, is_long, entry=False):
+            return True
+        if not EXIT_G1_TODAY_VS_YDAY or not _daily_aturn_new(dday, is_long) or not _touch_ok(dtf, not is_long):
             return False
         cy = _period_close_yday(dtf, dday)
         if cy is None or len(cy) < 11:
-            return bool(stage_pass(dtf, is_long, entry=False))   # ✅11171232 取不到日K → 退回舊規則，不因缺資料而不寄
+            return False
         c = dtf['Close'].astype(float)
         a5, b5 = float(_rsi_n(c, 5).iloc[-1]), float(_rsi_n(cy, 5).iloc[-1])
         a10, b10 = float(_rsi_n(c, 10).iloc[-1]), float(_rsi_n(cy, 10).iloc[-1])
         if any(x != x for x in (a5, b5, a10, b10)):
             return False
-        _G1_EVID[id(dtf)] = '今天比昨天 RSI(5) %.1f→%.1f、RSI(10) %.1f→%.1f' % (b5, a5, b10, a10)
-        return bool((a5 < b5 and a10 < b10) if is_long else (a5 > b5 and a10 > b10))
+        _ok = bool((a5 < b5 and a10 < b10) if is_long else (a5 > b5 and a10 > b10))
+        if _ok:
+            _G1_EVID[id(dtf)] = '起跌點規則成立：今天比昨天 RSI(5) %.2f→%.2f、RSI(10) %.2f→%.2f ✅' % (b5, a5, b10, a10)
+        return _ok
     except Exception:
         return False
+
+
+def _gate_lines(df, lbl, is_long, need_touch=True):
+    """✅01020716 出場信一項一行（主帥 2027/01/02 05:27 第 4 點 a：「這是搞什麼東西!!!?」；Ｃ-384）"""
+    try:
+        if df is None or len(df) < 25:
+            return '　%s：沒有資料\n' % lbl
+        K = TOUCH_LOOKBACK_BARS; bt = df['boll_top20'].iloc[-K:]; bb = df['boll_bot20'].iloc[-K:]
+        g = _gate_upper(bt, bb) if is_long else _gate_lower(bt, bb); px = (df['High'] if is_long else df['Low']).iloc[-K:]; hit = (px >= g) if is_long else (px <= g)
+        side = '上軌' if is_long else '下軌'; w = '最高' if is_long else '最低'; out = []; al = bool(hit.any())
+        if al:
+            i = [j for j in range(K) if bool(hit.iloc[j])][-1]; d = df.index[-K + i]
+            out.append('　　近 %d 根碰%s：%s %s %.2f（門檻 %.2f） ✅' % (K, side, d.strftime('%Y/%m' if lbl == '月K' else '%m/%d'), w, float(px.iloc[i]), float(g.iloc[i])))
+        else:
+            out.append('　　近 %d 根沒有碰%s（%s %.2f，門檻 %.2f） ❌' % (K, side, w, float(px.max() if is_long else px.min()), float(g.iloc[-1])))
+        for n, p, q in _daily3(df):
+            ok = (q < p) if is_long else (q > p); al = al and ok
+            out.append('　　%s %s→%s %s %s' % ('MACD柱' if n == 'OSC' else n, ('%.3f' if n == 'OSC' else '%.2f') % p, ('%.3f' if n == 'OSC' else '%.2f') % q, '↑' if q > p else ('↓' if q < p else '＝'), '✅' if ok else '❌'))
+        ev = _G1_EVID.get(id(df))
+        if ev and not al:
+            out.append('　　' + ev); al = True
+        return '　%s → %s\n%s\n' % (lbl, '成立' if al else '不成立', '\n'.join(out))
+    except Exception:
+        return '　%s：明細取得失敗\n' % lbl
 
 def _daily_aturn_new(df, is_long):
     """✅11171232【日K 出場新A轉定義】主帥 2026/11/17 11:57 第 2 點 f、選甲並列：近2根任1根開盤價站上上軌
@@ -8537,10 +8556,11 @@ def _intraday_body(tk, label, sig, name, df, gates, routes, is_long_sig, now_str
             f"・位置（{label}）：{_band_pos(df)}\n"   # ✅09220443 主帥 09/22 04:43 e
             + (f"・位置（月K）：{_band_pos(pos_frames[0])}｜位置（週K）：{_band_pos(pos_frames[1])}\n"
                if pos_frames else "")   # ✅09220443 主帥 09/22 04:43 g：月K／週K 當根靠近上軌還是下軌
-            + (f"・第一道明細（出場；資料＝程式實算，可與 eLeader 對照）：{_gate_evid(pos_frames[0], '月K', sig == 'close')}｜{_gate_evid(pos_frames[1], '週K', sig == 'close')}\n"
-               if (pos_frames and sig in ('close', 'cover')) else "")   # ✅11041640 主帥 2026/11/04 15:32 第 4 點（Ｃ-223）
-            + (f"・第二道明細（日K；OSC、RSI(5)、RSI(10) 任一個還{'往上' if sig == 'close' else '往下'}就不寄）：{_gate_evid(pos_frames[2], '日K', sig == 'close').split('｜')[0]}｜{_daily3_txt(pos_frames[2])}\n"
+            + (f"\n・第一道（月K 或 週K 要有一個週期全部 ✅）\n{_gate_lines(pos_frames[0], '月K', sig == 'close')}{_gate_lines(pos_frames[1], '週K', sig == 'close')}"
+               if (pos_frames and sig in ('close', 'cover')) else "")   # ✅01020716 一項一行（Ｃ-384）；沿革：11041640 第一道明細（Ｃ-223）
+            + (f"・第二道（日K 全部 ✅）\n{_gate_lines(pos_frames[2], '日K', sig == 'close')}"
                if (pos_frames and len(pos_frames) > 2 and pos_frames[2] is not None and sig in ('close', 'cover')) else "")   # ✅12301136 主帥 2026/12/30 第 4 點（Ｃ-375）
+            + (f"・第三道（{label}）\n{_gate_lines(df, label, sig == 'close')}\n" if (pos_frames and sig in ('close', 'cover')) else "")
             + (f"・寄信前重算：{live_txt.split('｜日K')[0]}\n" if live_txt else "")   # ✅12301136（Ｃ-376）
             + (_mkt_ref_line(mk) if sig in ('close', 'cover') else "")
             + _bar_time_line(tk, df, live_txt)
@@ -8717,6 +8737,9 @@ def scan_stock_intraday_tw():
             d5.update({k.replace('.TWO', '.TW'): v for k, v in _intraday_batch([c + '.TWO' for c in miss], '5d', '5m').items()})
             tks = [(c + '.TWO' if c in miss else c + '.TW') for c in codes]
         real = {c: (c + '.TWO' if c in miss else c + '.TW') for c in codes}
+        if _now_tw().minute < 5:   # ✅01020716 每小時第一輪印一次，確認證交所、奇摩即時報價抓不抓得到（只印日誌；Ｃ-376 待核對）
+            _pq = _tw_live_quote(next(iter(real.values())))
+            print(f"  📡 即時報價探測 {next(iter(real.values()))}：" + (f"{_pq['src']} {_pq['t'].strftime('%H:%M:%S')} 成功" if _pq else '兩個來源都抓不到'))
         dd  = _intraday_batch(list(real.values()), '1y', '1d')
         d30 = _intraday_batch(list(real.values()), '1mo', '30m')
         d15 = _intraday_batch(list(real.values()), '5d', '15m')
@@ -9198,7 +9221,7 @@ def main_task():
             _by14 = '雲端' if IS_GITHUB_ACTIONS else '筆電'
             _tw_scan_status_write(_slot14, _by14, _hm14, _d14)
             if _slot14 == '1200' and _cl14 is True and not _xd14:
-                _holiday_preview_notice(_t14)   # ✅10100148 休市預告：休市前一個台股交易日 12:00 班寄一次（主帥 2026/10/10 01:53）
+                pass   # ✅01020716 12:00 班不再寄休市預告（Ｃ-385）
             if IS_GITHUB_ACTIONS and _slot14 == '1200' and _t14.hour * 60 + _t14.minute > 12 * 60 + 30 \
                     and _claim_alert_firebase('twremind_1200', _d14) is True:
                 send_gmail(f'⏰【提醒】今天 12:00 台股掃描延到 {_hm14} 才由雲端執行',
@@ -10279,6 +10302,9 @@ if __name__ == "__main__":
     #   ★期貨排程內原有的台股即時呼叫保留；同一根同一訊號由 Firebase 佔位去重，不會重複寄信
     if TEST_MODE == 'intraday':
         print('🚀 主帥專用即時路線模式（台股＋美股／虛擬幣／外匯／黃金）')
+        _nhe = _now_tw()
+        if _nhe.hour == 20 and _nhe.minute >= 35:   # ✅01020716 20:32 班延遲或沒執行時補寄休市提醒；Firestore 佔位保證一晚一封（Ｃ-385）
+            _holiday_eve_notify()
         _merge_firebase_holdings()   # 與 main_task 相同：先合併網頁版登錄的持股
         _run_with_heartbeat(scan_stock_intraday_tw, 'intraday')
         scan_stock_intraday_global()
